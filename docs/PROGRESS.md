@@ -429,3 +429,12 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 - 本机没有可用的自建 MinIO 地址/密钥或独立隔离 MinIO，未向任何真实 Bucket 写入测试文件；自动测试使用内存 ObjectStore 替身验证服务事务/补偿/鉴权，真实 MinIO SDK 往返与网络错误分类仍待隔离集成验收。
 - Qt 客户端尚无图片缩略图、文件选择、上传/下载进度、失败重试与文件消息气泡；不能把后端附件能力等同于完整客户端文件流程。
 - `server/config.yaml` 中 MinIO 仍为占位配置时必须如实视为未连接；文件上传会返回 17001，而不会伪装成功。
+
+---
+
+## M8 — 最终审计记录（未达到完整验收）
+
+- 新增 `docs/VERIFICATION.md`，集中记录 M0–M7 实际验证、命令结果与环境阻塞。
+- `docker compose -f deploy/compose.yaml config --quiet` 成功，说明 Compose YAML 语法可解析；`docker info` 因 daemon 命名管道不存在失败，未执行部署。
+- 最终状态：服务端 M7 后端可构建、可测试，核心事务与双 App 节点事件流已自动验证；Qt 6 编译/GUI、真实 Redis 7、真实 MinIO、Docker/Nginx 运行、独立 OS 进程故障演练、性能压测及客户端群/附件 UI 未完成。
+- 当前不应将项目标记为“功能完整”或“最终验收通过”。下一步优先在具备 Qt 6 + 真实 Redis + 自建隔离 MinIO + Docker daemon 的环境运行 M8 清单，修复实测问题后再关闭最终里程碑。

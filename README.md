@@ -5,6 +5,7 @@ GoIM 是一个采用模块化单体部署的 Go 分布式 IM 服务端，以及�
 - 长期开发约定：[AGENTS.md](AGENTS.md)
 - 实现规格：[DEVELOPMENT_SPEC.md](DEVELOPMENT_SPEC.md)
 - 接管审查：[docs/AUDIT.md](docs/AUDIT.md)
+- 最终验证与未完成项：[docs/VERIFICATION.md](docs/VERIFICATION.md)
 - 阶段进度与实测记录：[docs/PROGRESS.md](docs/PROGRESS.md)
 - 共享 HTTP/WebSocket 契约：[api/README.md](api/README.md)
 
