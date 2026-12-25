@@ -18,6 +18,7 @@ import (
 	"goim/internal/api/router"
 	"goim/internal/im"
 	kafkastore "goim/internal/infrastructure/kafka"
+	miniostore "goim/internal/infrastructure/minio"
 	mysqlstore "goim/internal/infrastructure/mysql"
 	redisstore "goim/internal/infrastructure/redis"
 	"goim/internal/repository"
@@ -107,12 +108,21 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 	messages := repository.NewMessageRepository(mysqlClient.DB)
 	outboxRepository := repository.NewOutboxRepository(mysqlClient.DB)
 	groups := repository.NewGroupRepository(mysqlClient.DB)
+	attachments := repository.NewAttachmentRepository(mysqlClient.DB)
 	transactor := repository.NewTransactor(mysqlClient.DB)
 	authService := service.NewAuthService(users, sessions, tokens)
 	userService := service.NewUserService(users)
 	friendService := service.NewFriendService(friends, users, transactor)
 	conversationService := service.NewConversationService(conversations, friends, users, transactor)
 	messageService := service.NewMessageService(messages, conversations, friends, transactor)
+	objectStore, err := miniostore.New(cfg.Minio)
+	if err != nil {
+		_ = redisClient.Close()
+		_ = mysqlClient.Close()
+		return nil, fmt.Errorf("init minio: %w", err)
+	}
+	messageService.SetAttachmentRepository(attachments)
+	fileService := service.NewFileService(attachments, messages, conversations, objectStore)
 	groupService := service.NewGroupService(groups, users, transactor)
 	messageRouter := im.NewRouter(redisClient, a.hub, cfg.Server.NodeID, a.instanceID)
 	authService.SetSessionKicker(messageRouter)
@@ -137,6 +147,7 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 		Conversations: handler.NewConversationHandler(conversationService),
 		Messages:      handler.NewMessageHandler(messageService),
 		Groups:        handler.NewGroupHandler(groupService),
+		Files:         handler.NewFileHandler(fileService),
 		WebSocket:     webSocketHandler,
 		Authenticator: authService,
 		Limiter:       redisClient,

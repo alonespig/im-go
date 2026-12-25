@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,12 +75,18 @@ type MessageService struct {
 	conversations repository.ConversationRepository
 	friends       repository.FriendRepository
 	tx            repository.Transactor
+	attachments   repository.AttachmentRepository
 	now           func() time.Time
 }
 
 // NewMessageService 装配消息服务。
 func NewMessageService(messages repository.MessageRepository, conversations repository.ConversationRepository, friends repository.FriendRepository, tx repository.Transactor) *MessageService {
 	return &MessageService{messages: messages, conversations: conversations, friends: friends, tx: tx, now: time.Now}
+}
+
+// SetAttachmentRepository 注入附件能力；图片/文件消息必须验证并绑定本人 ready 附件。
+func (s *MessageService) SetAttachmentRepository(attachments repository.AttachmentRepository) {
+	s.attachments = attachments
 }
 
 // Send 在单一事务中锁定会话、分配连续 seq、插入消息与 Outbox，并在提交后返回结果。
@@ -94,10 +102,19 @@ func (s *MessageService) Send(ctx context.Context, senderID uint64, input Messag
 	if err != nil || parsedID.String() != clientMsgID {
 		return nil, errcode.ErrMessagePayload.Wrap(errors.New("client_msg_id 必须是规范 UUID"))
 	}
-	if input.MsgType != model.MessageTypeText {
-		return nil, errcode.ErrMessagePayload.Wrap(errors.New("当前阶段仅支持文本消息"))
+	var content model.JSON
+	var attachmentID uint64
+	switch input.MsgType {
+	case model.MessageTypeText:
+		content, err = normalizeTextContent(input.Content)
+	case model.MessageTypeImage, model.MessageTypeFile:
+		if s.attachments == nil {
+			return nil, errcode.ErrMessagePayload.Wrap(errors.New("附件服务尚未配置"))
+		}
+		content, attachmentID, err = normalizeAttachmentContent(input.Content)
+	default:
+		err = errcode.ErrMessagePayload.Wrap(errors.New("不支持的客户端消息类型"))
 	}
-	content, err := normalizeTextContent(input.Content)
 	if err != nil {
 		return nil, err
 	}
@@ -149,6 +166,21 @@ func (s *MessageService) Send(ctx context.Context, senderID uint64, input Messag
 		if !errors.Is(err, repository.ErrNotFound) {
 			return err
 		}
+		if attachmentID != 0 {
+			attachment, err := s.attachments.LockReady(txCtx, attachmentID)
+			if err != nil {
+				if errors.Is(err, repository.ErrNotFound) {
+					return errcode.ErrFileNotReady.Wrap(err)
+				}
+				return err
+			}
+			if attachment.UploaderID != senderID {
+				return errcode.ErrFileForbidden
+			}
+			if attachment.Status != model.AttachmentStatusReady || attachment.MessageID != nil {
+				return errcode.ErrFileNotReady
+			}
+		}
 
 		now := s.now().UTC()
 		message := &model.Message{
@@ -162,6 +194,11 @@ func (s *MessageService) Send(ctx context.Context, senderID uint64, input Messag
 		}
 		if err := s.messages.Create(txCtx, message); err != nil {
 			return err
+		}
+		if attachmentID != 0 {
+			if err := s.attachments.BindMessage(txCtx, attachmentID, senderID, message.ID); err != nil {
+				return errcode.ErrFileNotReady.Wrap(err)
+			}
 		}
 		if err := s.conversations.AdvanceConversation(txCtx, conversation.ID, message.Seq+1, message.ID, now); err != nil {
 			return err
@@ -225,7 +262,7 @@ func (s *MessageService) Send(ctx context.Context, senderID uint64, input Messag
 }
 
 func validateIdempotent(existing *model.Message, conversationID uint64, msgType int8, content model.JSON) error {
-	if existing.ConversationID != conversationID || existing.MsgType != msgType || !sameTextContent(existing.Content, content) {
+	if existing.ConversationID != conversationID || existing.MsgType != msgType || !sameJSONContent(existing.Content, content) {
 		return errcode.ErrMessageIDConflict
 	}
 	return nil
@@ -445,14 +482,32 @@ func ensureJSONEOF(decoder *json.Decoder) error {
 	return nil
 }
 
-func sameTextContent(left, right model.JSON) bool {
-	var leftPayload struct {
-		Text string `json:"text"`
+func normalizeAttachmentContent(raw model.JSON) (model.JSON, uint64, error) {
+	if len(raw) == 0 || !json.Valid(raw) {
+		return nil, 0, errcode.ErrMessagePayload.Wrap(errors.New("附件消息内容必须是 JSON 对象"))
 	}
-	var rightPayload struct {
-		Text string `json:"text"`
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var payload struct {
+		AttachmentID string `json:"attachment_id"`
 	}
-	return json.Unmarshal(left, &leftPayload) == nil &&
-		json.Unmarshal(right, &rightPayload) == nil &&
-		leftPayload.Text == rightPayload.Text
+	if err := decoder.Decode(&payload); err != nil || ensureJSONEOF(decoder) != nil {
+		return nil, 0, errcode.ErrMessagePayload.Wrap(errors.New("附件消息只允许 attachment_id 字段"))
+	}
+	id, err := strconv.ParseUint(payload.AttachmentID, 10, 64)
+	if err != nil || id == 0 || strconv.FormatUint(id, 10) != payload.AttachmentID {
+		return nil, 0, errcode.ErrMessagePayload.Wrap(errors.New("attachment_id 必须是规范正整数字符串"))
+	}
+	encoded, _ := json.Marshal(struct {
+		AttachmentID string `json:"attachment_id"`
+	}{AttachmentID: payload.AttachmentID})
+	return model.JSON(encoded), id, nil
+}
+
+func sameJSONContent(left, right model.JSON) bool {
+	var leftValue any
+	var rightValue any
+	return json.Unmarshal(left, &leftValue) == nil &&
+		json.Unmarshal(right, &rightValue) == nil &&
+		reflect.DeepEqual(leftValue, rightValue)
 }

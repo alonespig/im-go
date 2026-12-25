@@ -401,3 +401,31 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 
 - 群主转让接口未纳入当前固定 HTTP 契约，因此首版按规格允许的保守策略禁止群主未转让直接退出；转让/解散需后续明确契约后补，不宣称已完成。
 - Qt 客户端尚无群创建、成员列表、角色操作和管理界面；后端 HTTP 已可供后续客户端调用。
+
+---
+
+## M7 — 附件上传、消息绑定与鉴权下载后端
+
+### 完成项
+
+- 新增规格固定 MinIO Go SDK 封装（`internal/infrastructure/minio`）：使用自建 endpoint/access key/secret key/bucket/use_ssl，不创建 Bucket、不改写策略、不公开权限；`Ping` 只读检查 Bucket 存在。
+- `AttachmentRepository` 接口与私有 GORM 实现支持 pending 创建、本人 ready 标记、失败删除 pending、行锁读取、按上传者/ready/未绑定条件绑定消息。
+- `FileService.Upload` 将受限流写入临时文件，同时计算 SHA-256 与真实大小；图片 10 MiB、普通文件 20 MiB，校验安全文件名、内容探测 MIME、图片声明一致性并拒绝可执行内容。随机 UUID object key，与原名/路径无关。
+- 上传先写 pending 元数据再上传对象，成功后标记 ready；对象上传失败删除 pending，数据库 ready 失败补偿删除新对象并删除 pending，不留下可引用附件。
+- `MessageService` 支持 `image/file` 消息的 canonical `{"attachment_id":"<id>"}`，在事务内锁定并核验本人 ready 未绑定附件，与消息、seq、Outbox 同事务绑定；幂等重试在绑定前命中并返回原消息。
+- `FileService.Download`：未绑定只允许上传者，已绑定要求当前消息会话有效成员且 `seq > joined_seq`；Go 服务端流式代理，设置安全 Content-Disposition、Content-Type、Content-Length 与 nosniff，不暴露 MinIO 对象 Key。
+- 新增 `POST /api/v1/files/upload`（multipart `file`）与 `GET /api/v1/files/:id/download`；上传路由独立于 1 MiB JSON 限制并保留 Bearer 鉴权。
+
+### 实际验证
+
+| 验证 | 结果 |
+| --- | --- |
+| `go test -v -count=1 ./internal/service` | 通过；`TestFileUploadBindAndAuthorizedDownload` 验证上传元数据/SHA、未绑定他人拒绝、文件消息绑定、会话成员下载、非成员拒绝、同 UUID 幂等重试；`TestFileUploadCompensatesObjectStoreFailure` 验证对象存储失败补偿删除 pending |
+| 隔离 MySQL 上 `go test -v -count=1 ./internal/repository` | 10 个集成测试全部通过；`TestAttachmentMetadataTransactionAndDownloadBoundMessage` 验证真实 attachments 表 pending→ready、他人绑定在事务前拒绝且状态不变、文件消息与附件同事务 bound、成员下载、外部用户拒绝、已绑定附件不可二次绑定 |
+| `gofmt -l .`、`go test -count=1 ./...`、`go vet ./...`、`go build -o bin/goim.exe .` | 全部通过，格式检查无输出，服务端构建成功 |
+
+### 验证限制
+
+- 本机没有可用的自建 MinIO 地址/密钥或独立隔离 MinIO，未向任何真实 Bucket 写入测试文件；自动测试使用内存 ObjectStore 替身验证服务事务/补偿/鉴权，真实 MinIO SDK 往返与网络错误分类仍待隔离集成验收。
+- Qt 客户端尚无图片缩略图、文件选择、上传/下载进度、失败重试与文件消息气泡；不能把后端附件能力等同于完整客户端文件流程。
+- `server/config.yaml` 中 MinIO 仍为占位配置时必须如实视为未连接；文件上传会返回 17001，而不会伪装成功。

@@ -1,4 +1,4 @@
-# GoIM HTTP 与 WebSocket API（M6 后端）
+# GoIM HTTP 与 WebSocket API（M7 后端）
 
 前缀统一为 `/api/v1`，JSON 使用 UTF-8 与 snake_case。除注册、登录、刷新及健康检查外，均需 `Authorization: Bearer <access_token>`。数据库 ID、会话序号与未读数在 JSON 中使用十进制字符串。
 
@@ -130,6 +130,27 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 邀请时在会话行锁下将新成员 `joined_seq` 设为当时 `next_seq-1`，`last_delivered_seq` 与 `last_read_seq` 同样初始化到该边界，因此看不到入群前消息。退出/移除写入 `left_seq=next_seq-1`，立即撤销历史、发送、ACK 与成员列表权限。重新邀请已退出成员会重置到新的加入边界，不恢复旧历史缓存。
 
 群内每个可见 seq 仍由 `MessageService` 在会话行锁下连续分配；群成员发送只校验当前成员身份，不要求好友关系。群聊历史、未读、ACK、Outbox 与单聊共用同一套消息事实源和跨节点分发链路。
+
+## 文件附件（M7 后端）
+
+### 上传
+
+`POST /files/upload`，`Authorization: Bearer`，`multipart/form-data` 字段名固定为 `file`。
+
+- 图片上限 10 MiB，普通文件上限 20 MiB；空文件、无效文件名、声明为图片但内容不是 PNG/JPEG/GIF/WebP、可执行内容均拒绝。
+- 服务端读取到受限临时文件，同时计算真实字节数与 SHA-256；MIME 以内容探测结果为准，不信任客户端扩展名。
+- 对象 Key 使用服务端随机 UUID，不使用原始文件名或路径。数据库先写 `pending`，对象上传成功后再标记 `ready`；任一步失败删除刚创建的 pending 元数据，并在已写对象时补偿删除该随机 Key。
+- 返回 `201` 附件 DTO：`id/file_name/mime/size_bytes/sha256/status/created_at`，`size_bytes` 与 `id` 为字符串，不返回 `object_key` 或 MinIO 凭据。
+
+### 发送与下载
+
+图片/文件消息内容为 `{"attachment_id":"901"}`。发送事务锁定附件，只允许上传者绑定本人 `ready` 且 `message_id IS NULL` 的附件；绑定与消息、Outbox 同事务提交，失败整体回滚。同一附件已经绑定时返回 `17006`；同一消息 UUID/正文重试由消息幂等逻辑返回原消息。
+
+`GET /files/{id}/download`
+
+- 已就绪但未绑定的对象只允许上传者下载；已绑定对象要求当前用户是消息会话 `left_seq IS NULL` 且 `seq > joined_seq` 的有效成员。
+- Go 服务端通过 MinIO SDK 打开对象并流式代理，设置 `Content-Type`、`Content-Length`、`X-Content-Type-Options: nosniff` 与 ASCII/UTF-8 安全 `Content-Disposition`，不向 Qt 暴露 MinIO 地址或凭据。
+- MinIO 使用 `server/config.yaml` 的 endpoint/access_key/secret_key/bucket/use_ssl。应用不会自动创建 Bucket、修改策略或删除既有对象；补偿仅针对本次刚生成的 pending UUID Key。
 
 ## 消息历史与增量补拉
 
@@ -271,4 +292,4 @@ Outbox 使用 `SELECT ... FOR UPDATE SKIP LOCKED`（READ COMMITTED）领取，�
 | 13007 | 409 | 好友申请已被处理 |
 | 14004 | 403 | 非好友不能创建单聊 |
 
-文件附件与客户端完整群管理界面在 M7 继续实现。
+客户端图片缩略图/文件进度/下载 UI、真实 MinIO 隔离集成、完整群管理 UI 与 M8 故障演练仍待继续。

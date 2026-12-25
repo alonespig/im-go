@@ -197,3 +197,12 @@ func ToGroupMemberResponses(details []repository.GroupMemberDetails) []dto.Group
 	}
 	return responses
 }
+
+// ToAttachmentResponse 转换附件公开元数据。
+func ToAttachmentResponse(attachment model.Attachment) dto.AttachmentResponse {
+	return dto.AttachmentResponse{
+		ID: strconv.FormatUint(attachment.ID, 10), FileName: attachment.FileName,
+		Mime: attachment.Mime, Size: strconv.FormatInt(attachment.SizeBytes, 10),
+		SHA256: attachment.SHA256, Status: attachment.Status, CreatedAt: attachment.CreatedAt.UTC(),
+	}
+}

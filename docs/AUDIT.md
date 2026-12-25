@@ -59,7 +59,7 @@
 | A-14 | WebSocket Hub、协议、心跳、限流与慢连接保护缺失 | M3 单节点 Hub、消息发送/推送、心跳、写队列与限流已实现；跨节点路由留 M4 |
 | A-15 | Redis 路由、Kafka 生产者/消费者、Outbox Worker 与多节点互发缺失 | 已实现并经真实 MySQL + Kafka 与 Redis 兼容测试服务双节点自动联调；仍需在 M8 用真实 Redis 进程与独立 OS 进程复验 |
 | A-16 | 增量历史、ACK/已读、Qt 四触发同步与 SQLite 游标缺失 | 后端摘要/未读/单调 ACK/回执已实现并集成测试；Qt SyncManager 四触发源码已实现但受 Qt 6 缺失未编译验证 |
-| A-17 | MinIO 上传、鉴权下载、附件绑定与补偿缺失 | M7 实现 |
+| A-17 | MinIO 上传、鉴权下载、附件绑定与补偿缺失 | 上传校验、随机 Key、SHA-256、元数据 ready、消息事务绑定、鉴权代理下载与失败补偿已实现；真实 MinIO 隔离环境与 Qt 附件 UI 尚未验证 |
 | A-18 | 无 Docker Compose、Nginx、双节点部署与故障测试 | 已编写 Dockerfile、Compose、Nginx 与忽略的节点配置流程；本机 Docker daemon 不可用，尚未实际部署，故障测试留 M8 |
 | A-19 | Qt 6 工程完全缺失 | 已建立独立 CMake 工程、登录/主窗外壳及 M3 WebSocket/SQLite 客户端层；当前机器缺 Qt 6，Configure 已实际确认阻塞，待安装后编译与界面验收 |
 | A-20 | 尚未执行双节点、Kafka 故障、乱序重放、群聊与文件端到端验收 | 不得标记完成，按里程碑补测 |

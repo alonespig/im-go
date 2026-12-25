@@ -24,6 +24,7 @@ type Options struct {
 	Conversations *handler.ConversationHandler
 	Messages      *handler.MessageHandler
 	Groups        *handler.GroupHandler
+	Files         *handler.FileHandler
 	WebSocket     *handler.WebSocketHandler
 	Authenticator middleware.Authenticator
 	Limiter       middleware.RateLimiter
@@ -88,7 +89,7 @@ func registerPublicRoutes(v1 *gin.RouterGroup, opts Options) {
 
 // registerAuthenticatedRoutes installs endpoints behind the Auth middleware.
 func registerAuthenticatedRoutes(v1 *gin.RouterGroup, opts Options) {
-	if opts.Auth == nil && opts.Users == nil && opts.Friends == nil && opts.Conversations == nil {
+	if opts.Auth == nil && opts.Users == nil && opts.Friends == nil && opts.Conversations == nil && opts.Files == nil {
 		return
 	}
 	authed := v1.Group("",
@@ -125,5 +126,10 @@ func registerAuthenticatedRoutes(v1 *gin.RouterGroup, opts Options) {
 		authed.POST("/conversations/:id/members", opts.Groups.Invite)
 		authed.DELETE("/conversations/:id/members/:uid", opts.Groups.Remove)
 		authed.PATCH("/conversations/:id/members/:uid", opts.Groups.SetRole)
+	}
+	if opts.Files != nil {
+		files := v1.Group("", middleware.Auth(opts.Authenticator))
+		files.POST("/files/upload", opts.Files.Upload)
+		files.GET("/files/:id/download", opts.Files.Download)
 	}
 }
