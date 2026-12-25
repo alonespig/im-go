@@ -166,3 +166,29 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 - `d17ef48` feat: add persistence layer and auth primitives
 - `af75155` feat: implement account authentication API
 - 最新一条 `docs: record M1 progress`（本文件所在提交）
+
+---
+
+## 接管审查与 Monorepo 目录重构（2026-12-26）
+
+### 已完成并验证
+
+- 完整复核既有 7 个提交、目录、源码、SQL、测试与规格差距；审查结果写入 `docs/AUDIT.md`。
+- 将原根目录 `cmd/`、`internal/`、`pkg/`、`sql/`、`go.mod`、`go.sum`、`main.go` 迁移到 `server/`；服务端现在可独立执行 `go test ./...`、`go vet ./...` 与构建。
+- 建立 `client/qt/`、`api/`、`deploy/`、`scripts/` 顶层边界；添加服务端测试/构建脚本、配置模板与中文入口文档。
+- `server/config.yaml` 继续作为唯一本地配置并由 Git 忽略；配置模板单独提交为 `server/config.example.yaml`，模板不含真实凭据。
+- 更新 `AGENTS.md`：长期约束中文提交描述、简体中文注释、Repository 接口/私有实现、中文进度与 Monorepo 维护原则。
+
+### 实际执行的命令与结果
+
+| 命令（在 `server/` 执行） | 结果 |
+| --- | --- |
+| `go test -count=1 ./...` | 迁移后全部现有包通过（包含 mapper、middleware、response、router、repository、service、config、jwt、utils、redis 包测试） |
+| `go vet ./...` | 通过 |
+| `go build -o bin/goim.exe .` | 成功，产物位于被忽略的 `server/bin/` |
+
+### 剩余事项
+
+- Repository 接口归属与私有实现重构、登录时序侧信道、请求体上限与会话补偿按 `docs/AUDIT.md` 继续独立提交。
+- 英文自写注释尚未全部翻译，持续作为接管技术债跟踪。
+- 实际开发仍处于 M2 之前；本段不将后续功能标记为完成。

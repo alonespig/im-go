@@ -1,20 +1,22 @@
 # Local credentials and generated configuration — never commit real secrets.
-/config.yaml
+/server/config.yaml
 *.local.yaml
 .env
 .env.*
 
 # Build output
-/goim
+/server/goim
+/server/bin/
+/server/dist/
+/server/build/
 /bin/
-/dist/
-build/
-/client/build*/
+/client/qt/build*/
 CMakeLists.txt.user
 
 # Runtime data, logs and local databases
 /runtime/
 /logs/
+/server/runtime/
 *.log
 *.db
 *.sqlite

@@ -1,0 +1,30 @@
+server:
+  port: 8080
+  mode: debug
+  node_id: node-01
+mysql:
+  host: 127.0.0.1
+  port: 3306
+  username: root
+  password: "<填写本地密码>"
+  database: distributed_im
+redis:
+  addr: 127.0.0.1:6379
+  password: ""
+  db: 0
+kafka:
+  brokers: ["127.0.0.1:9092"]
+  topic: im.message.created
+  group_id: im-dispatch-v1
+minio:
+  endpoint: "127.0.0.1:9000"
+  access_key: "<自建 MinIO Access Key>"
+  secret_key: "<自建 MinIO Secret Key>"
+  bucket: im-files
+  use_ssl: false
+jwt:
+  secret: "<至少 16 位的随机密钥>"
+  expire: 24h
+logger:
+  level: debug
+  format: console
