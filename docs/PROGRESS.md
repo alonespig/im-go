@@ -294,3 +294,19 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 - 当前推送仅覆盖同节点的本地 Hub；离线、跨节点、Kafka 暂时不可用及 Pub/Sub 漏通知恢复尚未实现，不将 M3 以上能力标为通过。
 - WebSocket 端到端测试使用 loopback 真实网络与 fake Repository；数据库并发事实源另由真实 MySQL 集成测试验证，二者尚未在同一进程做完整 M8 联调。
 - 送达/已读 ACK、重连补发与 Qt 四种同步触发属于 M5；Qt WebSocket 收发将在紧接的客户端提交实现。
+
+---
+
+## M3 — Qt 实时客户端与本地持久化
+
+### 完成项
+
+- 新增 `WsClient`：使用 `QWebSocket` 和 `Authorization: Bearer` 握手，解析 `auth.ready`、`message.accepted`、`message.push`、`error`；连接失败按 1/2/4/8/16/30 秒上限加随机抖动重连。
+- 新增 `ChatController`：发送前生成规范 UUID 并先在 SQLite 同事务写入 pending 消息与 `pending_send`；accepted 后绑定 message_id/seq 并删除待发；服务端错误将本地消息标记为 failed，并把 retryable 交给后续重发逻辑。
+- `LocalStore` 增加待发/收到/确认写入。推送与历史消息使用 `message_id` 和 `(sender_id, client_msg_id)` 去重；在 SQLite 事务内按 `length(seq), seq` 从当前连续游标检查 `cursor + 1`，存在缺口时不推进 `sync_cursor`。
+- 主进程登录成功后建立实时连接，状态信号驱动主窗状态标签；退出时主动断开并清空内存令牌。
+
+### 验证结果与阻塞
+
+- 本机仍只有 Qt 5.14.2，缺少 Qt 6 与 WebSockets/Sql 的 Qt 6 开发包；本提交后未执行 Qt 6 编译、ctest 或 GUI 运行。不得把新增客户端源码标记为构建或交互验收通过。
+- 当前主窗尚未把真实会话列表和消息模型接入 UI，因此只完成底层实时客户端、SQLite 持久化和控制器；完整聊天界面随 M5 同步与 M6 联系人/群组界面继续实现。

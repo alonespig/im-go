@@ -1,7 +1,9 @@
 #include "controllers/AuthController.h"
+#include "controllers/ChatController.h"
 #include "managers/SessionManager.h"
 #include "models/ConversationModel.h"
 #include "network/HttpClient.h"
+#include "network/WsClient.h"
 #include "storage/LocalStore.h"
 #include "ui/LoginWindow.h"
 #include "ui/MainWindow.h"
@@ -39,9 +41,11 @@ int main(int argc, char *argv[])
     }
 
     HttpClient http(baseUrl);
+    WsClient realtime(baseUrl);
     SessionManager session;
     AuthController auth(&http, &session);
     LocalStore localStore;
+    ChatController chat(&realtime, &localStore, &session);
     ConversationModel conversations;
     LoginWindow loginWindow;
     MainWindow mainWindow(&conversations);
@@ -49,6 +53,7 @@ int main(int argc, char *argv[])
     QObject::connect(&loginWindow, &LoginWindow::loginRequested, &auth, &AuthController::login);
     QObject::connect(&loginWindow, &LoginWindow::registerRequested, &auth, &AuthController::registerAccount);
     QObject::connect(&auth, &AuthController::busyChanged, &loginWindow, &LoginWindow::setBusy);
+    QObject::connect(&chat, &ChatController::realtimeStatusChanged, &mainWindow, &MainWindow::setRealtimeStatus);
     QObject::connect(&auth, &AuthController::errorOccurred, &loginWindow,
                      [&loginWindow](const QString &message) { loginWindow.showMessage(message, true); });
     QObject::connect(&auth, &AuthController::registerSucceeded, &loginWindow, [&loginWindow]() {
@@ -62,12 +67,14 @@ int main(int argc, char *argv[])
             return;
         }
         mainWindow.setCurrentUser(session.tokens().user);
-        mainWindow.setRealtimeStatus(QStringLiteral("已登录，实时连接待 M3"));
+        mainWindow.setRealtimeStatus(QStringLiteral("正在连接"));
         mainWindow.show();
         loginWindow.hide();
+        chat.connectRealtime();
     });
     QObject::connect(&mainWindow, &MainWindow::logoutRequested, &mainWindow, [&]() {
         auth.logout();
+        chat.disconnectRealtime();
         localStore.close();
         conversations.clear();
         mainWindow.hide();

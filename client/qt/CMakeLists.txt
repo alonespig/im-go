@@ -18,12 +18,16 @@ set(GOIM_CLIENT_SOURCES
     src/protocol/Protocol.cpp
     src/network/HttpClient.h
     src/network/HttpClient.cpp
+    src/network/WsClient.h
+    src/network/WsClient.cpp
     src/managers/SessionManager.h
     src/managers/SessionManager.cpp
     src/storage/LocalStore.h
     src/storage/LocalStore.cpp
     src/controllers/AuthController.h
     src/controllers/AuthController.cpp
+    src/controllers/ChatController.h
+    src/controllers/ChatController.cpp
     src/models/ConversationModel.h
     src/models/ConversationModel.cpp
     src/ui/LoginWindow.h

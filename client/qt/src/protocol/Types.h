@@ -38,3 +38,22 @@ struct ConversationSummary {
     QString lastMessage;
     QDateTime lastMessageAt;
 };
+
+enum class MessageState {
+    Pending,
+    Accepted,
+    Delivered,
+    Received,
+    Failed,
+};
+
+struct ChatMessage {
+    QString id;
+    QString clientMsgId;
+    QString conversationId;
+    QString senderId;
+    QString seq;
+    QString text;
+    QDateTime createdAt;
+    MessageState state = MessageState::Pending;
+};

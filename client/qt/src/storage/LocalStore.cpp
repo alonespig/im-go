@@ -3,6 +3,8 @@
 #include "protocol/Protocol.h"
 
 #include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
@@ -22,6 +24,7 @@ bool LocalStore::openForAccount(const QString &userId, QString *error)
             *error = QStringLiteral("账号 ID 无效");
         return false;
     }
+    m_currentUserId = userId;
 
     const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
         + QStringLiteral("/accounts");
@@ -87,6 +90,338 @@ bool LocalStore::applyMigrations(QString *error)
     return true;
 }
 
+bool LocalStore::ensureConversation(QSqlDatabase &database, const QString &conversationId, QString *error)
+{
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral("INSERT OR IGNORE INTO local_conversations(conv_id) VALUES(?)"));
+    query.addBindValue(conversationId);
+    if (!query.exec()) {
+        if (error)
+            *error = query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool LocalStore::savePendingMessage(const ChatMessage &message, QString *error)
+{
+    if (!isOpen() || !parseDecimalId(message.conversationId)) {
+        if (error)
+            *error = QStringLiteral("本地缓存尚未打开或会话 ID 无效");
+        return false;
+    }
+    QSqlDatabase database = QSqlDatabase::database(m_connectionName, false);
+    if (!database.transaction()) {
+        if (error)
+            *error = database.lastError().text();
+        return false;
+    }
+    const QString content = QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("text"), message.text}})
+                                                  .toJson(QJsonDocument::Compact));
+    bool ok = ensureConversation(database, message.conversationId, error);
+    if (ok) {
+        QSqlQuery insertMessage(database);
+        insertMessage.prepare(QStringLiteral(
+            "INSERT INTO local_messages(sender_id, client_msg_id, conv_id, seq, msg_type, content, created_at, state) "
+            "VALUES(?, ?, ?, NULL, 'text', ?, ?, 'pending')"));
+        insertMessage.addBindValue(m_currentUserId);
+        insertMessage.addBindValue(message.clientMsgId);
+        insertMessage.addBindValue(message.conversationId);
+        insertMessage.addBindValue(content);
+        insertMessage.addBindValue(message.createdAt.toUTC().toString(Qt::ISODateWithMs));
+        ok = insertMessage.exec();
+        if (!ok && error)
+            *error = insertMessage.lastError().text();
+    }
+    if (ok) {
+        QSqlQuery pending(database);
+        pending.prepare(QStringLiteral(
+            "INSERT OR REPLACE INTO pending_send(client_msg_id, conv_id, payload, attempts, next_retry_at, created_at) "
+            "VALUES(?, ?, ?, 0, NULL, ?)"));
+        pending.addBindValue(message.clientMsgId);
+        pending.addBindValue(message.conversationId);
+        pending.addBindValue(content);
+        pending.addBindValue(message.createdAt.toUTC().toString(Qt::ISODateWithMs));
+        ok = pending.exec();
+        if (!ok && error)
+            *error = pending.lastError().text();
+    }
+    if (!ok) {
+        database.rollback();
+        return false;
+    }
+    if (!database.commit()) {
+        if (error)
+            *error = database.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool LocalStore::saveIncomingMessage(const ChatMessage &message, QString *error)
+{
+    if (!isOpen() || !parseDecimalId(message.conversationId) || !parseDecimalId(message.id)) {
+        if (error)
+            *error = QStringLiteral("收到的消息缺少有效 ID");
+        return false;
+    }
+    QSqlDatabase database = QSqlDatabase::database(m_connectionName, false);
+    if (!database.transaction()) {
+        if (error)
+            *error = database.lastError().text();
+        return false;
+    }
+    bool ok = ensureConversation(database, message.conversationId, error);
+    bool existed = false;
+    if (ok) {
+        QSqlQuery lookup(database);
+        lookup.prepare(QStringLiteral(
+            "SELECT local_id FROM local_messages WHERE message_id = ? OR (sender_id = ? AND client_msg_id = ?) LIMIT 1"));
+        lookup.addBindValue(message.id);
+        lookup.addBindValue(message.senderId);
+        lookup.addBindValue(message.clientMsgId);
+        if (!lookup.exec()) {
+            ok = false;
+            if (error)
+                *error = lookup.lastError().text();
+        } else {
+            existed = lookup.next();
+        }
+    }
+    const QString content = QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("text"), message.text}})
+                                                  .toJson(QJsonDocument::Compact));
+    if (ok && existed) {
+        QSqlQuery update(database);
+        update.prepare(QStringLiteral(
+            "UPDATE local_messages SET message_id = ?, seq = ?, content = ?, state = 'received' "
+            "WHERE sender_id = ? AND client_msg_id = ?"));
+        update.addBindValue(message.id);
+        update.addBindValue(message.seq);
+        update.addBindValue(content);
+        update.addBindValue(message.senderId);
+        update.addBindValue(message.clientMsgId);
+        ok = update.exec();
+        if (!ok && error)
+            *error = update.lastError().text();
+    } else if (ok) {
+        QSqlQuery insert(database);
+        insert.prepare(QStringLiteral(
+            "INSERT INTO local_messages(message_id, sender_id, client_msg_id, conv_id, seq, msg_type, content, created_at, state) "
+            "VALUES(?, ?, ?, ?, ?, 'text', ?, ?, 'received')"));
+        insert.addBindValue(message.id);
+        insert.addBindValue(message.senderId);
+        insert.addBindValue(message.clientMsgId);
+        insert.addBindValue(message.conversationId);
+        insert.addBindValue(message.seq);
+        insert.addBindValue(content);
+        insert.addBindValue(message.createdAt.toUTC().toString(Qt::ISODateWithMs));
+        ok = insert.exec();
+        if (!ok && error)
+            *error = insert.lastError().text();
+    }
+    if (ok) {
+        QSqlQuery conversation(database);
+        conversation.prepare(QStringLiteral(
+            "UPDATE local_conversations SET last_seq = ?, "
+            "unread_count = unread_count + CASE WHEN ? = 1 THEN 1 ELSE 0 END WHERE conv_id = ?"));
+        conversation.addBindValue(message.seq);
+        conversation.addBindValue(!existed && message.senderId != m_currentUserId ? 1 : 0);
+        conversation.addBindValue(message.conversationId);
+        ok = conversation.exec();
+        if (!ok && error)
+            *error = conversation.lastError().text();
+    }
+    if (ok)
+        ok = advanceCursor(database, message.conversationId, error);
+    if (!ok) {
+        database.rollback();
+        return false;
+    }
+    if (!database.commit()) {
+        if (error)
+            *error = database.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool LocalStore::markMessageAccepted(const QString &clientMsgId, const QString &messageId,
+                                     const QString &seq, QString *error)
+{
+    if (!isOpen() || !parseDecimalId(messageId) || !parseDecimalId(seq)) {
+        if (error)
+            *error = QStringLiteral("消息确认缺少有效 ID 或序号");
+        return false;
+    }
+    QSqlDatabase database = QSqlDatabase::database(m_connectionName, false);
+    if (!database.transaction()) {
+        if (error)
+            *error = database.lastError().text();
+        return false;
+    }
+    QSqlQuery lookup(database);
+    lookup.prepare(QStringLiteral("SELECT conv_id FROM local_messages WHERE sender_id = ? AND client_msg_id = ?"));
+    lookup.addBindValue(m_currentUserId);
+    lookup.addBindValue(clientMsgId);
+    bool ok = lookup.exec() && lookup.next();
+    const QString conversationId = ok ? lookup.value(0).toString() : QString();
+    if (!ok && error)
+        *error = QStringLiteral("找不到待确认的本地消息");
+    lookup.finish();
+    if (ok) {
+        QSqlQuery update(database);
+        update.prepare(QStringLiteral(
+            "UPDATE local_messages SET message_id = ?, seq = ?, state = 'accepted' "
+            "WHERE sender_id = ? AND client_msg_id = ?"));
+        update.addBindValue(messageId);
+        update.addBindValue(seq);
+        update.addBindValue(m_currentUserId);
+        update.addBindValue(clientMsgId);
+        ok = update.exec() && update.numRowsAffected() == 1;
+        if (!ok && error)
+            *error = QStringLiteral("更新已确认消息失败");
+    }
+    if (ok) {
+        QSqlQuery remove(database);
+        remove.prepare(QStringLiteral("DELETE FROM pending_send WHERE client_msg_id = ?"));
+        remove.addBindValue(clientMsgId);
+        ok = remove.exec();
+        if (!ok && error)
+            *error = remove.lastError().text();
+    }
+    if (ok) {
+        QSqlQuery conversation(database);
+        conversation.prepare(QStringLiteral("UPDATE local_conversations SET last_seq = ? WHERE conv_id = ?"));
+        conversation.addBindValue(seq);
+        conversation.addBindValue(conversationId);
+        ok = conversation.exec();
+    }
+    if (ok)
+        ok = advanceCursor(database, conversationId, error);
+    if (!ok) {
+        database.rollback();
+        return false;
+    }
+    if (!database.commit()) {
+        if (error)
+            *error = database.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool LocalStore::markMessageFailed(const QString &clientMsgId, QString *error)
+{
+    if (!isOpen()) {
+        if (error)
+            *error = QStringLiteral("本地缓存尚未打开");
+        return false;
+    }
+    QSqlDatabase database = QSqlDatabase::database(m_connectionName, false);
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral("UPDATE local_messages SET state = 'failed' WHERE sender_id = ? AND client_msg_id = ?"));
+    query.addBindValue(m_currentUserId);
+    query.addBindValue(clientMsgId);
+    if (!query.exec()) {
+        if (error)
+            *error = query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool LocalStore::advanceCursor(QSqlDatabase &database, const QString &conversationId, QString *error)
+{
+    QSqlQuery conversation(database);
+    conversation.prepare(QStringLiteral("SELECT joined_seq FROM local_conversations WHERE conv_id = ?"));
+    conversation.addBindValue(conversationId);
+    if (!conversation.exec() || !conversation.next()) {
+        if (error)
+            *error = conversation.lastError().text();
+        return false;
+    }
+    quint64 cursor = 0;
+    parseDecimalId(conversation.value(0).toString(), &cursor);
+    conversation.finish();
+    QSqlQuery stored(database);
+    stored.prepare(QStringLiteral("SELECT last_contiguous_seq FROM sync_cursor WHERE conv_id = ?"));
+    stored.addBindValue(conversationId);
+    if (stored.exec() && stored.next()) {
+        quint64 persisted = 0;
+        if (parseDecimalId(stored.value(0).toString(), &persisted) && persisted > cursor)
+            cursor = persisted;
+    }
+    stored.finish();
+    QSqlQuery rows(database);
+    rows.prepare(QStringLiteral("SELECT seq FROM local_messages WHERE conv_id = ? AND seq IS NOT NULL "
+                                "ORDER BY length(seq), seq"));
+    rows.addBindValue(conversationId);
+    if (!rows.exec()) {
+        if (error)
+            *error = rows.lastError().text();
+        return false;
+    }
+    while (rows.next()) {
+        quint64 seq = 0;
+        if (!parseDecimalId(rows.value(0).toString(), &seq))
+            continue;
+        if (seq == cursor + 1)
+            cursor = seq;
+        else if (seq > cursor + 1)
+            break;
+    }
+    rows.finish();
+    QSqlQuery update(database);
+    update.prepare(QStringLiteral(
+        "INSERT INTO sync_cursor(conv_id, last_contiguous_seq) VALUES(?, ?) "
+        "ON CONFLICT(conv_id) DO UPDATE SET last_contiguous_seq = excluded.last_contiguous_seq"));
+    update.addBindValue(conversationId);
+    update.addBindValue(QString::number(cursor));
+    if (!update.exec()) {
+        if (error)
+            *error = update.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+QVector<ChatMessage> LocalStore::listMessages(const QString &conversationId) const
+{
+    QVector<ChatMessage> messages;
+    if (!isOpen())
+        return messages;
+    QSqlDatabase database = QSqlDatabase::database(m_connectionName, false);
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral(
+        "SELECT message_id, sender_id, client_msg_id, conv_id, seq, content, created_at, state "
+        "FROM local_messages WHERE conv_id = ? ORDER BY CASE WHEN seq IS NULL THEN 0 ELSE 1 END, length(seq), seq, local_id"));
+    query.addBindValue(conversationId);
+    if (!query.exec())
+        return messages;
+    while (query.next()) {
+        ChatMessage message;
+        message.id = query.value(0).toString();
+        message.senderId = query.value(1).toString();
+        message.clientMsgId = query.value(2).toString();
+        message.conversationId = query.value(3).toString();
+        message.seq = query.value(4).toString();
+        message.text = QJsonDocument::fromJson(query.value(5).toString().toUtf8()).object()
+                           .value(QStringLiteral("text")).toString();
+        message.createdAt = QDateTime::fromString(query.value(6).toString(), Qt::ISODateWithMs);
+        const QString state = query.value(7).toString();
+        if (state == QStringLiteral("accepted"))
+            message.state = MessageState::Accepted;
+        else if (state == QStringLiteral("delivered"))
+            message.state = MessageState::Delivered;
+        else if (state == QStringLiteral("received"))
+            message.state = MessageState::Received;
+        else if (state == QStringLiteral("failed"))
+            message.state = MessageState::Failed;
+        messages.append(message);
+    }
+    return messages;
+}
+
 void LocalStore::close()
 {
     if (m_connectionName.isEmpty())
@@ -99,6 +434,7 @@ void LocalStore::close()
     QSqlDatabase::removeDatabase(m_connectionName);
     m_connectionName.clear();
     m_databasePath.clear();
+    m_currentUserId.clear();
 }
 
 bool LocalStore::isOpen() const

@@ -10,6 +10,9 @@
 - SQLite：每个账号独立数据库文件，初始化 `local_conversations`、`local_messages`、`sync_cursor`、`pending_send` 及约束，为 M5 同步打基础。
 - 主窗口：左侧导航、会话列、聊天区、空状态、状态栏与消息编辑区；当前没有真实会话数据时明确显示空状态。
 - 协议与测试：提供十进制 ID 校验、序号比较、统一响应包络解析及 Qt Test 用例。
+- WebSocket（M3）：带 Bearer Header 握手，处理 `auth.ready`、`message.send`、`message.accepted`、`message.push` 与 `error`；断线按 1/2/4/8/16/30 秒上限加随机抖动重连。
+- 本地消息（M3）：发送前在单个 SQLite 事务写入 `local_messages(pending)` 与 `pending_send`，收到 accepted 后绑定权威 ID/seq 并移除待发；收到的推送按 `message_id` 与 `(sender_id, client_msg_id)` 去重，只有 SQLite 提交后才在事务内推进连续 `sync_cursor`。
+- `ChatController` 只在本地持久化成功后发送；服务端拒绝时标记失败，可重试标志随信号交给后续 UI/重发逻辑。
 
 ## 构建
 
@@ -30,4 +33,4 @@ ctest --test-dir client/qt/build --output-on-failure
 
 ## 当前验证限制
 
-本机只有 Qt 5.14.2，没有 `Qt6Config.cmake` 或 Qt 6 工具链。实际执行 CMake Configure 在选择 MinGW 编译器后明确失败于 `find_package(Qt6 REQUIRED ...)`；因此本目录代码尚未完成编译、ctest 或真实界面交互验收，不能标记为已验证。安装 Qt 6 后应按上述命令重建并检查登录、注册、主窗和最小尺寸。
+本机只有 Qt 5.14.2，没有 `Qt6Config.cmake` 或 Qt 6 工具链。实际执行 CMake Configure 在选择 MinGW 编译器后明确失败于 `find_package(Qt6 REQUIRED ...)`；M3 新增代码也尚未完成编译、ctest 或真实界面交互验收，不能标记为已验证。安装 Qt 6 后应按上述命令重建并检查登录、注册、主窗、WebSocket、SQLite 游标和最小尺寸。
