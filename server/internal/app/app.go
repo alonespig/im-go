@@ -16,6 +16,7 @@ import (
 
 	"goim/internal/api/handler"
 	"goim/internal/api/router"
+	"goim/internal/im"
 	mysqlstore "goim/internal/infrastructure/mysql"
 	redisstore "goim/internal/infrastructure/redis"
 	"goim/internal/repository"
@@ -48,6 +49,7 @@ type App struct {
 	instanceID string
 	mysql      *mysqlstore.Client
 	redis      *redisstore.Client
+	hub        *im.Hub
 	engine     *gin.Engine
 	server     *http.Server
 	ready      atomic.Bool
@@ -87,6 +89,7 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 		instanceID: utils.NewInstanceID(cfg.Server.NodeID),
 		mysql:      mysqlClient,
 		redis:      redisClient,
+		hub:        im.NewHub(),
 	}
 
 	tokens := jwt.NewManager(cfg.JWT.Secret, cfg.JWT.Expire)
@@ -94,11 +97,14 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 	sessions := repository.NewSessionRepository(mysqlClient.DB)
 	friends := repository.NewFriendRepository(mysqlClient.DB)
 	conversations := repository.NewConversationRepository(mysqlClient.DB)
+	messages := repository.NewMessageRepository(mysqlClient.DB)
 	transactor := repository.NewTransactor(mysqlClient.DB)
 	authService := service.NewAuthService(users, sessions, tokens)
 	userService := service.NewUserService(users)
 	friendService := service.NewFriendService(friends, users, transactor)
 	conversationService := service.NewConversationService(conversations, friends, users, transactor)
+	messageService := service.NewMessageService(messages, conversations, friends, transactor)
+	webSocketHandler := handler.NewWebSocketHandler(a.hub, authService, messageService, cfg.Server.NodeID, redisClient)
 
 	a.engine = router.New(router.Options{
 		NodeID:        cfg.Server.NodeID,
@@ -108,6 +114,8 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 		Users:         handler.NewUserHandler(userService),
 		Friends:       handler.NewFriendHandler(friendService),
 		Conversations: handler.NewConversationHandler(conversationService),
+		Messages:      handler.NewMessageHandler(messageService),
+		WebSocket:     webSocketHandler,
 		Authenticator: authService,
 		Limiter:       redisClient,
 		RegisterAPI:   opts.RegisterAPI,
@@ -165,6 +173,9 @@ func (a *App) Close() error {
 	}
 	a.closeOnce.Do(func() {
 		var errs []error
+		if a.hub != nil {
+			a.hub.Close()
+		}
 		if a.redis != nil {
 			if err := a.redis.Close(); err != nil {
 				errs = append(errs, fmt.Errorf("close redis: %w", err))

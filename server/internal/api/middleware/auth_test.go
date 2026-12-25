@@ -89,9 +89,9 @@ func TestBearerToken(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.header, func(t *testing.T) {
-			token, ok := bearerToken(tc.header)
+			token, ok := BearerToken(tc.header)
 			if ok != tc.ok || token != tc.token {
-				t.Fatalf("bearerToken(%q) = (%q, %v), want (%q, %v)", tc.header, token, ok, tc.token, tc.ok)
+				t.Fatalf("BearerToken(%q) = (%q, %v), want (%q, %v)", tc.header, token, ok, tc.token, tc.ok)
 			}
 		})
 	}

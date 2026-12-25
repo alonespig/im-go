@@ -2,10 +2,13 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"goim/internal/model"
 )
@@ -18,6 +21,10 @@ type ConversationRepository interface {
 	CreateMember(ctx context.Context, member *model.ConversationMember) error
 	FindMember(ctx context.Context, conversationID, userID uint64) (*model.ConversationMember, error)
 	FindConversationByID(ctx context.Context, id uint64) (*model.Conversation, error)
+	LockConversationForUpdate(ctx context.Context, id uint64) (*model.Conversation, error)
+	AdvanceConversation(ctx context.Context, id uint64, nextSeq int64, messageID uint64, at time.Time) error
+	ListCurrentMemberIDs(ctx context.Context, conversationID uint64) ([]uint64, error)
+	FindDirectPeerID(ctx context.Context, conversationID, userID uint64) (uint64, error)
 }
 
 type conversationRepository struct {
@@ -91,4 +98,69 @@ func (r *conversationRepository) FindConversationByID(ctx context.Context, id ui
 		return nil, fmt.Errorf("find conversation: %w", err)
 	}
 	return &conversation, nil
+}
+
+func (r *conversationRepository) LockConversationForUpdate(ctx context.Context, id uint64) (*model.Conversation, error) {
+	var conversation model.Conversation
+	err := databaseFor(ctx, r.db).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ?", id).
+		Take(&conversation).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lock conversation: %w", err)
+	}
+	return &conversation, nil
+}
+
+func (r *conversationRepository) AdvanceConversation(ctx context.Context, id uint64, nextSeq int64, messageID uint64, at time.Time) error {
+	result := databaseFor(ctx, r.db).Model(&model.Conversation{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"next_seq":        nextSeq,
+			"last_message_id": messageID,
+			"last_message_at": at.UTC(),
+			"updated_at":      at.UTC(),
+		})
+	if result.Error != nil {
+		return fmt.Errorf("advance conversation: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *conversationRepository) ListCurrentMemberIDs(ctx context.Context, conversationID uint64) ([]uint64, error) {
+	var ids []uint64
+	if err := databaseFor(ctx, r.db).Model(&model.ConversationMember{}).
+		Where("conversation_id = ? AND left_seq IS NULL", conversationID).
+		Order("user_id ASC").
+		Pluck("user_id", &ids).Error; err != nil {
+		return nil, fmt.Errorf("list conversation members: %w", err)
+	}
+	return ids, nil
+}
+
+func (r *conversationRepository) FindDirectPeerID(ctx context.Context, conversationID, userID uint64) (uint64, error) {
+	row := databaseFor(ctx, r.db).Table("direct_pairs").
+		Select("user_low_id, user_high_id").
+		Where("conversation_id = ?", conversationID).
+		Row()
+	var low, high uint64
+	if err := row.Scan(&low, &high); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrNotFound
+		}
+		return 0, fmt.Errorf("scan direct peer: %w", err)
+	}
+	if low == userID {
+		return high, nil
+	}
+	if high == userID {
+		return low, nil
+	}
+	return 0, ErrNotFound
 }

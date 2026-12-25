@@ -1,0 +1,345 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"goim/internal/model"
+	"goim/internal/repository"
+	"goim/pkg/errcode"
+)
+
+const (
+	// MaxTextMessageBytes 是 UTF-8 文本消息内容的最大字节数。
+	MaxTextMessageBytes = 8 * 1024
+	// DefaultMessagePageSize 和 MaxMessagePageSize 限制单次历史补拉条数。
+	DefaultMessagePageSize  = 50
+	MaxMessagePageSize      = 100
+	eventTypeMessageCreated = "message.created"
+)
+
+// MessageSendInput 是 WebSocket 消息发送进入业务层前的已解析输入。
+type MessageSendInput struct {
+	ClientMsgID    string
+	ConversationID uint64
+	MsgType        int8
+	Content        model.JSON
+}
+
+// MessageSendResult 包含已提交消息、幂等标记及当前可见接收成员。
+type MessageSendResult struct {
+	Message      *model.Message
+	RecipientIDs []uint64
+	Duplicate    bool
+}
+
+// MessageHistoryPage 是会话历史或增量补拉的一页，Items 始终按 seq 升序。
+type MessageHistoryPage struct {
+	Items   []model.Message
+	HasMore bool
+	NextSeq int64
+}
+
+type messageCreatedEvent struct {
+	Version        int    `json:"version"`
+	EventID        string `json:"event_id"`
+	EventType      string `json:"event_type"`
+	MessageID      string `json:"message_id"`
+	ConversationID string `json:"conversation_id"`
+	Seq            string `json:"seq"`
+	CreatedAt      string `json:"created_at"`
+}
+
+// MessageService 负责消息校验、事务发送、Outbox 同事务写入与历史查询。
+type MessageService struct {
+	messages      repository.MessageRepository
+	conversations repository.ConversationRepository
+	friends       repository.FriendRepository
+	tx            repository.Transactor
+	now           func() time.Time
+}
+
+// NewMessageService 装配消息服务。
+func NewMessageService(messages repository.MessageRepository, conversations repository.ConversationRepository, friends repository.FriendRepository, tx repository.Transactor) *MessageService {
+	return &MessageService{messages: messages, conversations: conversations, friends: friends, tx: tx, now: time.Now}
+}
+
+// Send 在单一事务中锁定会话、分配连续 seq、插入消息与 Outbox，并在提交后返回结果。
+func (s *MessageService) Send(ctx context.Context, senderID uint64, input MessageSendInput) (*MessageSendResult, error) {
+	if senderID == 0 {
+		return nil, errcode.ErrUnauthenticated
+	}
+	if input.ConversationID == 0 {
+		return nil, errcode.ErrInvalidParams.Wrap(errors.New("conversation_id 必须是正整数字符串"))
+	}
+	clientMsgID := strings.ToLower(strings.TrimSpace(input.ClientMsgID))
+	parsedID, err := uuid.Parse(clientMsgID)
+	if err != nil || parsedID.String() != clientMsgID {
+		return nil, errcode.ErrMessagePayload.Wrap(errors.New("client_msg_id 必须是规范 UUID"))
+	}
+	if input.MsgType != model.MessageTypeText {
+		return nil, errcode.ErrMessagePayload.Wrap(errors.New("当前阶段仅支持文本消息"))
+	}
+	content, err := normalizeTextContent(input.Content)
+	if err != nil {
+		return nil, err
+	}
+
+	var result *MessageSendResult
+	err = s.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
+		conversation, err := s.conversations.LockConversationForUpdate(txCtx, input.ConversationID)
+		if err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				return errcode.ErrConversationNotFound.Wrap(err)
+			}
+			return err
+		}
+		member, err := s.conversations.FindMember(txCtx, conversation.ID, senderID)
+		if err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				return errcode.ErrNotConversationMember.Wrap(err)
+			}
+			return err
+		}
+		if !member.IsCurrent() {
+			return errcode.ErrNotConversationMember
+		}
+		if conversation.Type == model.ConversationTypeDirect {
+			peerID, err := s.conversations.FindDirectPeerID(txCtx, conversation.ID, senderID)
+			if err != nil {
+				return err
+			}
+			friends, err := s.friends.AreFriends(txCtx, senderID, peerID)
+			if err != nil {
+				return err
+			}
+			if !friends {
+				return errcode.ErrNotFriends
+			}
+		}
+		existing, err := s.messages.FindBySenderClientID(txCtx, senderID, clientMsgID)
+		if err == nil {
+			if conflict := validateIdempotent(existing, conversation.ID, input.MsgType, content); conflict != nil {
+				return conflict
+			}
+			recipients, err := s.conversations.ListCurrentMemberIDs(txCtx, conversation.ID)
+			if err != nil {
+				return err
+			}
+			result = &MessageSendResult{Message: existing, RecipientIDs: recipients, Duplicate: true}
+			return nil
+		}
+		if !errors.Is(err, repository.ErrNotFound) {
+			return err
+		}
+
+		now := s.now().UTC()
+		message := &model.Message{
+			ConversationID: conversation.ID,
+			SenderID:       senderID,
+			ClientMsgID:    clientMsgID,
+			Seq:            conversation.NextSeq,
+			MsgType:        input.MsgType,
+			Content:        content,
+			CreatedAt:      now,
+		}
+		if err := s.messages.Create(txCtx, message); err != nil {
+			return err
+		}
+		if err := s.conversations.AdvanceConversation(txCtx, conversation.ID, message.Seq+1, message.ID, now); err != nil {
+			return err
+		}
+		eventID := uuid.NewString()
+		eventPayload, err := json.Marshal(messageCreatedEvent{
+			Version:        1,
+			EventID:        eventID,
+			EventType:      eventTypeMessageCreated,
+			MessageID:      fmt.Sprintf("%d", message.ID),
+			ConversationID: fmt.Sprintf("%d", conversation.ID),
+			Seq:            fmt.Sprintf("%d", message.Seq),
+			CreatedAt:      now.Format(time.RFC3339Nano),
+		})
+		if err != nil {
+			return err
+		}
+		outbox := &model.MessageOutbox{
+			EventID:        eventID,
+			MessageID:      message.ID,
+			ConversationID: conversation.ID,
+			EventType:      eventTypeMessageCreated,
+			Payload:        model.JSON(eventPayload),
+			Status:         model.OutboxStatusPending,
+			Attempts:       0,
+			NextRetryAt:    now,
+			CreatedAt:      now,
+		}
+		if err := s.messages.CreateOutbox(txCtx, outbox); err != nil {
+			return err
+		}
+		recipients, err := s.conversations.ListCurrentMemberIDs(txCtx, conversation.ID)
+		if err != nil {
+			return err
+		}
+		result = &MessageSendResult{Message: message, RecipientIDs: recipients}
+		return nil
+	})
+	if errors.Is(err, repository.ErrDuplicate) {
+		// 并发请求可能使用同一 sender_id + client_msg_id 跨越不同会话；回滚后以权威记录判定幂等或冲突。
+		existing, findErr := s.messages.FindBySenderClientID(ctx, senderID, clientMsgID)
+		if findErr != nil {
+			return nil, err
+		}
+		if conflict := validateIdempotent(existing, input.ConversationID, input.MsgType, content); conflict != nil {
+			return nil, conflict
+		}
+		recipients, listErr := s.conversations.ListCurrentMemberIDs(ctx, existing.ConversationID)
+		if listErr != nil {
+			return nil, listErr
+		}
+		return &MessageSendResult{Message: existing, RecipientIDs: recipients, Duplicate: true}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if result == nil {
+		return nil, errcode.ErrInternal
+	}
+	return result, nil
+}
+
+func validateIdempotent(existing *model.Message, conversationID uint64, msgType int8, content model.JSON) error {
+	if existing.ConversationID != conversationID || existing.MsgType != msgType || !sameTextContent(existing.Content, content) {
+		return errcode.ErrMessageIDConflict
+	}
+	return nil
+}
+
+// History 返回当前成员可见的消息；after 用于向前增量补拉，before 或缺省用于查询最近历史。
+func (s *MessageService) History(ctx context.Context, userID, conversationID uint64, afterSeq, beforeSeq *int64, limit int) (*MessageHistoryPage, error) {
+	if userID == 0 {
+		return nil, errcode.ErrUnauthenticated
+	}
+	if conversationID == 0 {
+		return nil, errcode.ErrInvalidParams.Wrap(errors.New("conversation_id 必须是正整数字符串"))
+	}
+	if limit == 0 {
+		limit = DefaultMessagePageSize
+	}
+	if limit < 1 || limit > MaxMessagePageSize {
+		return nil, errcode.ErrInvalidParams.Wrap(errors.New("limit 必须在 1–100 之间"))
+	}
+	if afterSeq != nil && beforeSeq != nil {
+		return nil, errcode.ErrInvalidParams.Wrap(errors.New("after_seq 与 before_seq 不能同时提供"))
+	}
+	if afterSeq != nil && *afterSeq < 0 || beforeSeq != nil && *beforeSeq < 1 {
+		return nil, errcode.ErrInvalidParams.Wrap(errors.New("消息游标超出允许范围"))
+	}
+	conversation, err := s.conversations.FindConversationByID(ctx, conversationID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, errcode.ErrConversationNotFound.Wrap(err)
+		}
+		return nil, err
+	}
+	member, err := s.conversations.FindMember(ctx, conversationID, userID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, errcode.ErrNotConversationMember.Wrap(err)
+		}
+		return nil, err
+	}
+	if !member.IsCurrent() {
+		return nil, errcode.ErrNotConversationMember
+	}
+
+	forward := afterSeq != nil
+	if afterSeq == nil && beforeSeq == nil {
+		initial := conversation.NextSeq
+		beforeSeq = &initial
+	}
+	rows, err := s.messages.ListMessages(ctx, conversationID, member.JoinedSeq, afterSeq, beforeSeq, limit+1)
+	if err != nil {
+		return nil, err
+	}
+	hasMore := len(rows) > limit
+	if hasMore {
+		rows = rows[:limit]
+	}
+	if !forward {
+		for left, right := 0, len(rows)-1; left < right; left, right = left+1, right-1 {
+			rows[left], rows[right] = rows[right], rows[left]
+		}
+	}
+	nextSeq := member.JoinedSeq
+	if forward && len(rows) > 0 {
+		nextSeq = rows[len(rows)-1].Seq
+	} else if !forward && len(rows) > 0 {
+		nextSeq = rows[0].Seq
+	} else if afterSeq != nil {
+		nextSeq = *afterSeq
+	} else if beforeSeq != nil {
+		nextSeq = *beforeSeq - 1
+	}
+	return &MessageHistoryPage{Items: rows, HasMore: hasMore, NextSeq: nextSeq}, nil
+}
+
+func normalizeTextContent(raw model.JSON) (model.JSON, error) {
+	if len(raw) == 0 || !json.Valid(raw) {
+		return nil, errcode.ErrMessagePayload.Wrap(errors.New("消息内容必须是 JSON 对象"))
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var payload struct {
+		Text string `json:"text"`
+	}
+	if err := decoder.Decode(&payload); err != nil {
+		return nil, errcode.ErrMessagePayload.Wrap(err)
+	}
+	if err := ensureJSONEOF(decoder); err != nil {
+		return nil, errcode.ErrMessagePayload.Wrap(err)
+	}
+	if strings.TrimSpace(payload.Text) == "" {
+		return nil, errcode.ErrMessagePayload.Wrap(errors.New("文本消息不能为空"))
+	}
+	if len(payload.Text) > MaxTextMessageBytes {
+		return nil, errcode.ErrMessageTooLarge
+	}
+	normalized, err := json.Marshal(struct {
+		Text string `json:"text"`
+	}{Text: payload.Text})
+	if err != nil {
+		return nil, err
+	}
+	return model.JSON(normalized), nil
+}
+
+func ensureJSONEOF(decoder *json.Decoder) error {
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("消息内容只能包含一个 JSON 对象")
+		}
+		return err
+	}
+	return nil
+}
+
+func sameTextContent(left, right model.JSON) bool {
+	var leftPayload struct {
+		Text string `json:"text"`
+	}
+	var rightPayload struct {
+		Text string `json:"text"`
+	}
+	return json.Unmarshal(left, &leftPayload) == nil &&
+		json.Unmarshal(right, &rightPayload) == nil &&
+		leftPayload.Text == rightPayload.Text
+}

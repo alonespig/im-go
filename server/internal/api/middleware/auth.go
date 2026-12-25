@@ -30,7 +30,7 @@ type Authenticator interface {
 // rejected with the matching error code and never reaches the handler.
 func Auth(authenticator Authenticator) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		token, ok := bearerToken(c.GetHeader("Authorization"))
+		token, ok := BearerToken(c.GetHeader("Authorization"))
 		if !ok || authenticator == nil {
 			response.Fail(c, errcode.ErrUnauthenticated)
 			c.Abort()
@@ -48,10 +48,9 @@ func Auth(authenticator Authenticator) gin.HandlerFunc {
 	}
 }
 
-// bearerToken extracts the token from an "Authorization: Bearer <token>"
-// header. The scheme is matched case-insensitively; surrounding whitespace is
-// ignored, but a token containing whitespace is rejected.
-func bearerToken(header string) (string, bool) {
+// BearerToken 从 Authorization: Bearer <token> 请求头提取令牌；方案名大小写不敏感，
+// 忽略守卫空白但拒绝令牌内部包含空白。
+func BearerToken(header string) (string, bool) {
 	parts := strings.Fields(header)
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || parts[1] == "" {
 		return "", false

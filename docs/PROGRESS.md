@@ -265,3 +265,32 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 
 - 未执行 Qt 6 编译、ctest 或 GUI 截图/操作验收；安装 Qt 6 后必须重跑构建并逐项检查实际界面，当前不得标记客户端已构建或界面验收通过。
 - 当前只完成 M2 所需认证与主窗外壳；好友申请 UI、真实会话列表和 WebSocket 状态将在后续客户端提交继续实现。
+
+---
+
+## M3 — 持久消息与单节点 WebSocket 后端
+
+### 完成项
+
+- 新增 `MessageRepository`（私有 `messageRepository`），封装消息、Outbox 与可见范围历史查询；扩展会话仓储支持 `SELECT ... FOR UPDATE`、原子推进 `next_seq/last_message`、读取当前成员及单聊对端。
+- `MessageService.Send` 在单一事务中锁定会话、核验当前成员与单聊友关系、查幂等键、分配连续 seq、插入 `messages`、推进 `conversations`、绑定一条待发布 `message_outbox`。相同 UUID/会话/类型/正文返回原消息；冲突返回 `15001`。
+- 文本消息严格校验：规范 UUID、UTF-8 对象只含 `text`、非空、正文不超过 8 KiB；图片/文件类型在 M7 附件校验前拒绝。
+- `MessageService.History` 实现 `after_seq` 向前增量与 `before_seq`/默认最近页，校验有效成员与 `joined_seq` 边界，limit 1–100，返回升序消息与 `has_more/next_seq`。
+- 新增 HTTP `GET /api/v1/conversations/:id/messages`。
+- 新增 `internal/im.Hub/Client`：本地单用户单连接、原子替换旧连接、`conn_id` 比较式注销、有界 256 帧发送队列、满队列关闭慢连接、唯一写协程、30 秒 Ping、65 秒 Pong/读超时与 32 KiB 入站限制。
+- 新增 `/ws` 握手与协议：Bearer 鉴权、`auth.ready`、`message.send`、`message.accepted`、`message.push`、`error`；同一发送者以 20 条/秒 Redis 固定窗口限流（限流器故障记录并放行，不阻塞消息事实源）。
+- M3 的 `message.push` 为明确的临时同节点直接投递，不读取 Outbox；Outbox 已保留供 M4 统一切换，M4 必须移除直接投递，禁止双路推送。
+
+### 实际执行的命令与结果
+
+| 命令 | 结果 |
+| --- | --- |
+| `go test -count=1 ./internal/im ./internal/api/handler ./internal/service` | 通过；包含 Hub 旧连接替换/慢队列测试、WebSocket 双客户端真实 loopback 握手与 accepted/push 测试、消息服务事务/幂等/历史测试 |
+| 启动隔离 MySQL 后执行 `GOIM_TEST_MYSQL_DSN=..._test go test -v -count=1 ./internal/repository` | 6 个集成测试全部通过；新增 M3 测试以 20 个并发发送验证 seq 1–20 连续唯一、messages 与 Outbox 各 20、幂等重试同 ID、不同正文冲突与非成员拒绝 |
+| `go test -count=1 ./...`、`go vet ./...`、`go build -o bin/goim.exe .`、`gofmt -l .` | 提交前执行，全部通过，格式检查无输出 |
+
+### 剩余与边界
+
+- 当前推送仅覆盖同节点的本地 Hub；离线、跨节点、Kafka 暂时不可用及 Pub/Sub 漏通知恢复尚未实现，不将 M3 以上能力标为通过。
+- WebSocket 端到端测试使用 loopback 真实网络与 fake Repository；数据库并发事实源另由真实 MySQL 集成测试验证，二者尚未在同一进程做完整 M8 联调。
+- 送达/已读 ACK、重连补发与 Qt 四种同步触发属于 M5；Qt WebSocket 收发将在紧接的客户端提交实现。

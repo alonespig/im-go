@@ -123,12 +123,20 @@ func cleanupM2Users(t *testing.T, db *gorm.DB, userIDs ...uint64) {
 	}
 	var conversationIDs []uint64
 	if err := db.Table("direct_pairs").
-		Where("(user_low_id = ? AND user_high_id = ?) OR (user_low_id = ? AND user_high_id = ?)",
-			userIDs[0], userIDs[1], userIDs[1], userIDs[0]).
+		Where("user_low_id IN ? OR user_high_id IN ?", userIDs, userIDs).
 		Pluck("conversation_id", &conversationIDs).Error; err != nil {
 		t.Errorf("cleanup: 查询会话失败: %v", err)
 	}
 	if len(conversationIDs) > 0 {
+		if err := db.Exec("DELETE FROM message_outbox WHERE conversation_id IN ?", conversationIDs).Error; err != nil {
+			t.Errorf("cleanup: 删除 Outbox 失败: %v", err)
+		}
+		if err := db.Exec("DELETE FROM attachments WHERE message_id IN (SELECT id FROM messages WHERE conversation_id IN ?)", conversationIDs).Error; err != nil {
+			t.Errorf("cleanup: 删除附件失败: %v", err)
+		}
+		if err := db.Exec("DELETE FROM messages WHERE conversation_id IN ?", conversationIDs).Error; err != nil {
+			t.Errorf("cleanup: 删除消息失败: %v", err)
+		}
 		if err := db.Exec("DELETE FROM conversation_members WHERE conversation_id IN ?", conversationIDs).Error; err != nil {
 			t.Errorf("cleanup: 删除成员失败: %v", err)
 		}

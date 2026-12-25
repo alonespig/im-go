@@ -3,6 +3,7 @@
 package mapper
 
 import (
+	"encoding/json"
 	"strconv"
 
 	"goim/internal/api/dto"
@@ -10,6 +11,33 @@ import (
 	"goim/internal/repository"
 	"goim/internal/service"
 )
+
+// ToMessageResponse 将权威消息实体转换为实时协议和历史接口共用的 DTO。
+func ToMessageResponse(message model.Message) dto.MessageResponse {
+	content := json.RawMessage(message.Content)
+	if len(content) == 0 || !json.Valid(content) {
+		content = json.RawMessage(`{}`)
+	}
+	return dto.MessageResponse{
+		ID:             strconv.FormatUint(message.ID, 10),
+		ConversationID: strconv.FormatUint(message.ConversationID, 10),
+		SenderID:       strconv.FormatUint(message.SenderID, 10),
+		ClientMsgID:    message.ClientMsgID,
+		Seq:            strconv.FormatInt(message.Seq, 10),
+		MsgType:        message.MsgType,
+		Content:        content,
+		CreatedAt:      message.CreatedAt.UTC(),
+	}
+}
+
+// ToMessageResponses 批量转换消息并保证空列表编码为 []。
+func ToMessageResponses(messages []model.Message) []dto.MessageResponse {
+	responses := make([]dto.MessageResponse, 0, len(messages))
+	for _, message := range messages {
+		responses = append(responses, ToMessageResponse(message))
+	}
+	return responses
+}
 
 // ToFriendRequestResponse 将好友申请记录转换为不泄露内部信息的 DTO。
 func ToFriendRequestResponse(details repository.FriendRequestDetails) dto.FriendRequestResponse {

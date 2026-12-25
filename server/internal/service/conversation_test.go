@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"goim/internal/model"
 	"goim/internal/repository"
@@ -73,6 +74,48 @@ func (r *fakeConversationRepository) FindConversationByID(_ context.Context, id 
 		return nil, repository.ErrNotFound
 	}
 	return &conversation, nil
+}
+
+func (r *fakeConversationRepository) LockConversationForUpdate(ctx context.Context, id uint64) (*model.Conversation, error) {
+	return r.FindConversationByID(ctx, id)
+}
+
+func (r *fakeConversationRepository) AdvanceConversation(_ context.Context, id uint64, nextSeq int64, messageID uint64, at time.Time) error {
+	conversation, ok := r.conversations[id]
+	if !ok {
+		return repository.ErrNotFound
+	}
+	messageTime := at.UTC()
+	conversation.NextSeq = nextSeq
+	conversation.LastMessageID = &messageID
+	conversation.LastMessageAt = &messageTime
+	conversation.UpdatedAt = messageTime
+	r.conversations[id] = conversation
+	return nil
+}
+
+func (r *fakeConversationRepository) ListCurrentMemberIDs(_ context.Context, conversationID uint64) ([]uint64, error) {
+	var ids []uint64
+	for key, member := range r.members {
+		if key[0] == conversationID && member.IsCurrent() {
+			ids = append(ids, member.UserID)
+		}
+	}
+	return ids, nil
+}
+
+func (r *fakeConversationRepository) FindDirectPeerID(_ context.Context, conversationID, userID uint64) (uint64, error) {
+	for pair, id := range r.pairs {
+		if id == conversationID {
+			if pair[0] == userID {
+				return pair[1], nil
+			}
+			if pair[1] == userID {
+				return pair[0], nil
+			}
+		}
+	}
+	return 0, repository.ErrNotFound
 }
 
 func TestCreateDirectConversationIsUniqueAndInitializesBothMembers(t *testing.T) {

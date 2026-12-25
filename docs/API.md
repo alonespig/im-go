@@ -1,4 +1,4 @@
-# GoIM HTTP API（M2）
+# GoIM HTTP 与 WebSocket API（M3 后端）
 
 前缀统一为 `/api/v1`，JSON 使用 UTF-8 与 snake_case。除注册、登录、刷新及健康检查外，均需 `Authorization: Bearer <access_token>`。数据库 ID、会话序号与未读数在 JSON 中使用十进制字符串。
 
@@ -113,6 +113,99 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 }
 ```
 
+## 消息历史与增量补拉
+
+`GET /conversations/{id}/messages?after_seq=&before_seq=&limit=50`
+
+- `after_seq` 用于向前增量补拉，返回 `seq > after_seq` 的升序消息；`before_seq` 用于加载更早历史，返回 `seq < before_seq`；两者互斥。
+- 两者均省略时返回最近一页；默认 50 条，最大 100 条。
+- 当前用户必须是 `left_seq IS NULL` 的有效成员，查询同时受 `joined_seq` 可见边界约束。
+- 响应使用游标页：`{"items":[],"has_more":false,"next_seq":"0"}`；`items` 始终按 `seq` 升序。
+
+消息 DTO：
+
+```json
+{
+  "id": "10086",
+  "conversation_id": "7",
+  "sender_id": "1",
+  "client_msg_id": "550e8400-e29b-41d4-a716-446655440000",
+  "seq": "1",
+  "msg_type": 1,
+  "content": {"text": "你好"},
+  "created_at": "2026-12-26T00:00:00Z"
+}
+```
+
+M3 当前只接受 `msg_type=text`，正文对象只允许 `text` 字段且 UTF-8 不超过 8 KiB。图片/文件消息随 M7 附件绑定流程启用。
+
+## WebSocket 实时协议（M3）
+
+连接地址为 `/ws`（本地 `ws://`，部署使用 `wss://`）。握手请求必须带 `Authorization: Bearer <access_token>`；无效认证在升级前返回统一 HTTP 401 JSON。
+
+客户端消息包：
+
+```json
+{
+  "v": 1,
+  "type": "message.send",
+  "request_id": "r1",
+  "data": {
+    "client_msg_id": "550e8400-e29b-41d4-a716-446655440000",
+    "conversation_id": "7",
+    "msg_type": "text",
+    "content": {"text": "你好"}
+  }
+}
+```
+
+连接成功并注册本地 Hub 后，服务端首先发送：
+
+```json
+{
+  "v": 1,
+  "type": "auth.ready",
+  "data": {
+    "uid": "1",
+    "node_id": "node-01",
+    "conn_id": "连接 UUID",
+    "server_time": "2026-12-26T00:00:00.000Z"
+  }
+}
+```
+
+消息提交成功后，发送方收到与原 `request_id` 关联的 `message.accepted`：
+
+```json
+{
+  "v": 1,
+  "type": "message.accepted",
+  "request_id": "r1",
+  "data": {
+    "client_msg_id": "550e8400-e29b-41d4-a716-446655440000",
+    "conversation_id": "7",
+    "message_id": "10086",
+    "seq": "1",
+    "created_at": "2026-12-26T00:00:00Z"
+  }
+}
+```
+
+同一用户在本节点重新连接会关闭旧连接。其他当前在线成员收到 `message.push`，`data` 与消息 DTO 相同。M3 的节点内推送是临时单节点路径；M4 必须切换为统一的 Outbox → Kafka → Redis 路由 → Pub/Sub 路径并移除本节点直接投递，不能保留双路重复推送。
+
+发送失败返回 `error`：
+
+```json
+{
+  "v": 1,
+  "type": "error",
+  "request_id": "r1",
+  "data": {"code": 15001, "message": "client message id conflicts with an existing message", "retryable": false}
+}
+```
+
+`message.send` 使用规范小写 UUID，去重键为 `(sender_id, client_msg_id)`。相同 UUID、同会话、同类型、同正文重试返回原 `message_id/seq`；任一字段不同返回 `15001`。同一用户发送限流初值为 20 条/秒。服务端约每 30 秒发送 Ping 控制帧，65 秒未收到 Pong 读超时；单连接写队列有界，慢连接被关闭后由客户端重连和服务端补拉恢复。
+
 ## 当前错误码补充
 
 | 码 | HTTP | 含义 |
@@ -125,4 +218,4 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 | 13007 | 409 | 好友申请已被处理 |
 | 14004 | 403 | 非好友不能创建单聊 |
 
-好友申请、会话与消息的 WebSocket 消息协议在 M3 实现并同步更新本文件。
+送达、已读 ACK、跨节点分发与离线恢复在 M4/M5 继续实现。

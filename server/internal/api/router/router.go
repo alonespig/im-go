@@ -22,6 +22,8 @@ type Options struct {
 	Users         *handler.UserHandler
 	Friends       *handler.FriendHandler
 	Conversations *handler.ConversationHandler
+	Messages      *handler.MessageHandler
+	WebSocket     *handler.WebSocketHandler
 	Authenticator middleware.Authenticator
 	Limiter       middleware.RateLimiter
 	RegisterAPI   func(v1 *gin.RouterGroup)
@@ -41,6 +43,9 @@ func New(opts Options) *gin.Engine {
 	health := handler.NewHealthHandler(opts.NodeID, opts.InstanceID, opts.Ready)
 	r.GET("/healthz", health.Healthz)
 	r.GET("/readyz", health.Readyz)
+	if opts.WebSocket != nil {
+		r.GET("/ws", opts.WebSocket.Handle)
+	}
 
 	v1 := r.Group("/api/v1")
 	registerPublicRoutes(v1, opts)
@@ -108,5 +113,8 @@ func registerAuthenticatedRoutes(v1 *gin.RouterGroup, opts Options) {
 	}
 	if opts.Conversations != nil {
 		authed.POST("/conversations/direct", opts.Conversations.CreateDirect)
+	}
+	if opts.Messages != nil {
+		authed.GET("/conversations/:id/messages", opts.Messages.History)
 	}
 }
