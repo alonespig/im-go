@@ -1,4 +1,4 @@
-# GoIM HTTP 与 WebSocket API（M3 后端）
+# GoIM HTTP 与 WebSocket API（M4 后端）
 
 前缀统一为 `/api/v1`，JSON 使用 UTF-8 与 snake_case。除注册、登录、刷新及健康检查外，均需 `Authorization: Bearer <access_token>`。数据库 ID、会话序号与未读数在 JSON 中使用十进制字符串。
 
@@ -191,7 +191,7 @@ M3 当前只接受 `msg_type=text`，正文对象只允许 `text` 字段且 UTF-
 }
 ```
 
-同一用户在本节点重新连接会关闭旧连接。其他当前在线成员收到 `message.push`，`data` 与消息 DTO 相同。M3 的节点内推送是临时单节点路径；M4 必须切换为统一的 Outbox → Kafka → Redis 路由 → Pub/Sub 路径并移除本节点直接投递，不能保留双路重复推送。
+同一用户在本节点重新连接会关闭旧连接。其他当前在线成员收到 `message.push`，`data` 与消息 DTO 相同。M4 运行时统一采用 `messages + outbox` 提交 → Outbox Worker → Kafka `im.message.created` → 消费组手动提交 → 查询 MySQL 权威消息与成员 → Redis route/PubSub → 目标节点 Hub。M3 的同节点直接推送只在显式不装配 Router 的协议单元测试中保留，生产装配不会走双路。
 
 发送失败返回 `error`：
 
@@ -206,6 +206,10 @@ M3 当前只接受 `msg_type=text`，正文对象只允许 `text` 字段且 UTF-
 
 `message.send` 使用规范小写 UUID，去重键为 `(sender_id, client_msg_id)`。相同 UUID、同会话、同类型、同正文重试返回原 `message_id/seq`；任一字段不同返回 `15001`。同一用户发送限流初值为 20 条/秒。服务端约每 30 秒发送 Ping 控制帧，65 秒未收到 Pong 读超时；单连接写队列有界，慢连接被关闭后由客户端重连和服务端补拉恢复。
 
+Redis 键与频道：`im:route:{uid}`（90s TTL，心跳比较 `conn_id` 后 30s 续租）、`im:node:{node_id}`（90s TTL，`SET NX` 防止同名活跃实例覆盖）、`im:notify:{node_id}`、`im:kick:{node_id}`。新连接替换跨节点旧路由时向旧节点发布 kick；旧连接心跳或退出均用 Lua 比较 `conn_id`，不能删除或续租新路由。登出吊销 session 后仅踢除 `session_id` 匹配的当前实时连接。
+
+Outbox 使用 `SELECT ... FOR UPDATE SKIP LOCKED`（READ COMMITTED）领取，租约 30 秒；发布 attempts=1 起，失败后按 1/2/4/8/16/32/60 秒上限加 0–25% 抖动重试，第 11 次失败保留为 `failed(3)`，发布成功必须同时匹配 `claim_token` 才写 `published(2)`。Kafka 消费者使用同一 group，`FetchMessage` 后仅在数据库查询、Redis 路由与 Pub/Sub 通知成功时手动提交 offset；离线用户没有 route 时直接跳过并由后续同步恢复。
+
 ## 当前错误码补充
 
 | 码 | HTTP | 含义 |
@@ -218,4 +222,4 @@ M3 当前只接受 `msg_type=text`，正文对象只允许 `text` 字段且 UTF-
 | 13007 | 409 | 好友申请已被处理 |
 | 14004 | 403 | 非好友不能创建单聊 |
 
-送达、已读 ACK、跨节点分发与离线恢复在 M4/M5 继续实现。
+送达、已读 ACK、离线恢复与 Qt 周期对账在 M5 继续实现。

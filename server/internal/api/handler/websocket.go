@@ -19,6 +19,7 @@ import (
 	"goim/internal/api/middleware"
 	"goim/internal/api/response"
 	"goim/internal/im"
+	redisstore "goim/internal/infrastructure/redis"
 	"goim/internal/model"
 	"goim/internal/service"
 	"goim/pkg/errcode"
@@ -47,13 +48,14 @@ type WebSocketHandler struct {
 	messages      *service.MessageService
 	nodeID        string
 	limiter       SendRateLimiter
+	router        *im.Router
 	upgrader      websocket.Upgrader
 }
 
 // NewWebSocketHandler 创建实时协议处理器。
-func NewWebSocketHandler(hub *im.Hub, authenticator TokenAuthenticator, messages *service.MessageService, nodeID string, limiter SendRateLimiter) *WebSocketHandler {
+func NewWebSocketHandler(hub *im.Hub, authenticator TokenAuthenticator, messages *service.MessageService, nodeID string, limiter SendRateLimiter, router *im.Router) *WebSocketHandler {
 	return &WebSocketHandler{
-		hub: hub, authenticator: authenticator, messages: messages, nodeID: nodeID, limiter: limiter,
+		hub: hub, authenticator: authenticator, messages: messages, nodeID: nodeID, limiter: limiter, router: router,
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
 			WriteBufferSize: 4096,
@@ -110,9 +112,26 @@ func (h *WebSocketHandler) Handle(c *gin.Context) {
 	}
 
 	client := im.NewClient(h.hub, principal.UserID, uuid.NewString(), conn)
-	h.hub.Register(client)
+	if h.router != nil {
+		if err := h.router.Connect(c.Request.Context(), principal.UserID, principal.SessionID, client); err != nil {
+			logger.L().Warn("register realtime route failed", zap.String("request_id", c.GetString("request_id")), zap.Error(err))
+			_ = conn.WriteControl(websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "route unavailable"),
+				time.Now().Add(time.Second))
+			_ = conn.Close()
+			return
+		}
+	} else {
+		h.hub.Register(client)
+	}
 	defer h.hub.Unregister(client)
 	defer client.Close()
+	if h.router != nil {
+		defer h.router.Disconnect(context.Background(), principal.UserID, client)
+		heartbeatCtx, cancelHeartbeat := context.WithCancel(context.Background())
+		defer cancelHeartbeat()
+		go h.router.RunClientHeartbeat(heartbeatCtx, principal.UserID, client)
+	}
 	go client.WritePump()
 
 	h.enqueue(client, "auth.ready", "", map[string]any{
@@ -210,15 +229,44 @@ func (h *WebSocketHandler) handleMessageSend(client *im.Client, userID uint64, e
 		"seq":             strconv.FormatInt(message.Seq, 10),
 		"created_at":      message.CreatedAt.UTC().Format(time.RFC3339Nano),
 	})
-	push := mapper.ToMessageResponse(*message)
-	for _, recipientID := range result.RecipientIDs {
-		if recipientID == userID {
-			continue
+	if h.router == nil {
+		// 仅用于不启动 Redis/Kafka 的 M3 单元测试；生产装配始终注入 Router，统一走 Outbox → Kafka 路径。
+		push := mapper.ToMessageResponse(*message)
+		for _, recipientID := range result.RecipientIDs {
+			if recipientID == userID {
+				continue
+			}
+			h.hub.SendJSON(recipientID, serverEnvelope{
+				Version: im.ProtocolVersion, Type: "message.push", Data: push,
+			})
 		}
-		h.hub.SendJSON(recipientID, serverEnvelope{
-			Version: im.ProtocolVersion, Type: "message.push", Data: push,
-		})
 	}
+}
+
+// EncodeNotification 在目标节点按通知中的 message_id 读取权威消息，并重新校验成员可见边界后构造推送帧。
+func (h *WebSocketHandler) EncodeNotification(ctx context.Context, notification redisstore.Notification) []byte {
+	userID, userErr := strconv.ParseUint(notification.UserID, 10, 64)
+	messageID, messageErr := strconv.ParseUint(notification.MessageID, 10, 64)
+	if userErr != nil || messageErr != nil || userID == 0 || messageID == 0 {
+		return nil
+	}
+	message, err := h.messages.GetVisible(ctx, userID, messageID)
+	if err != nil {
+		return nil
+	}
+	if strconv.FormatUint(message.ConversationID, 10) != notification.ConversationID ||
+		strconv.FormatInt(message.Seq, 10) != notification.Seq {
+		return nil
+	}
+	payload, err := json.Marshal(serverEnvelope{
+		Version: im.ProtocolVersion,
+		Type:    "message.push",
+		Data:    mapper.ToMessageResponse(*message),
+	})
+	if err != nil {
+		return nil
+	}
+	return payload
 }
 
 func (h *WebSocketHandler) enqueue(client *im.Client, messageType, requestID string, data any) {

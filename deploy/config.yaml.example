@@ -1,0 +1,32 @@
+# 复制到 deploy/runtime/node-01/config.yaml 与 node-02/config.yaml 后分别填写。
+# node_id 可通过 compose 的 --node-id 覆盖；其余连接地址指向 Compose 服务名。
+server:
+  port: 8080
+  mode: release
+  node_id: node-01
+mysql:
+  host: mysql
+  port: 3306
+  username: root
+  password: "<填写与 GOIM_MYSQL_ROOT_PASSWORD 相同的本地密码>"
+  database: distributed_im
+redis:
+  addr: redis:6379
+  password: ""
+  db: 0
+kafka:
+  brokers: ["kafka:9092"]
+  topic: im.message.created
+  group_id: im-dispatch-v1
+minio:
+  endpoint: "<填写自建 MinIO 主机:端口>"
+  access_key: "<填写自建 MinIO Access Key>"
+  secret_key: "<填写自建 MinIO Secret Key>"
+  bucket: im-files
+  use_ssl: false
+jwt:
+  secret: "<填写至少 32 字节的随机密钥>"
+  expire: 24h
+logger:
+  level: info
+  format: json

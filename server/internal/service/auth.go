@@ -11,10 +11,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.uber.org/zap"
+
 	"goim/internal/model"
 	"goim/internal/repository"
 	"goim/pkg/errcode"
 	"goim/pkg/jwt"
+	"goim/pkg/logger"
 	"goim/pkg/utils"
 )
 
@@ -64,6 +67,11 @@ type TokenPair struct {
 	ExpiresAt    time.Time
 }
 
+// SessionKicker 在会话吊销后结束对应实时连接；实现可基于 Redis route 与节点 Pub/Sub。
+type SessionKicker interface {
+	KickSession(ctx context.Context, userID, sessionID uint64) error
+}
+
 // AuthService implements registration, login, refresh, logout and access
 // token authentication.
 type AuthService struct {
@@ -72,6 +80,12 @@ type AuthService struct {
 	tokens     *jwt.Manager
 	refreshTTL time.Duration
 	now        func() time.Time
+	kicker     SessionKicker
+}
+
+// SetSessionKicker 注入实时连接踢除能力；未注入时 HTTP 会话仍会正常吊销。
+func (s *AuthService) SetSessionKicker(kicker SessionKicker) {
+	s.kicker = kicker
 }
 
 // NewAuthService wires the auth service with its stores and token manager.
@@ -271,7 +285,28 @@ func (s *AuthService) Logout(ctx context.Context, sessionID uint64) error {
 	if sessionID == 0 {
 		return errcode.ErrUnauthenticated
 	}
-	return s.sessions.Revoke(ctx, sessionID, s.now().UTC())
+	if err := s.sessions.Revoke(ctx, sessionID, s.now().UTC()); err != nil {
+		return err
+	}
+	if s.kicker == nil {
+		return nil
+	}
+	session, err := s.sessions.FindByID(ctx, sessionID)
+	if err != nil {
+		logger.L().Warn("load session for realtime kick failed",
+			zap.Uint64("session_id", sessionID),
+			zap.Error(err),
+		)
+		return nil
+	}
+	if err := s.kicker.KickSession(ctx, session.UserID, sessionID); err != nil {
+		logger.L().Warn("publish realtime kick failed",
+			zap.Uint64("user_id", session.UserID),
+			zap.Uint64("session_id", sessionID),
+			zap.Error(err),
+		)
+	}
+	return nil
 }
 
 // Authenticate verifies an access token and checks that its session is still

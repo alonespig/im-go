@@ -17,10 +17,12 @@ import (
 	"goim/internal/api/handler"
 	"goim/internal/api/router"
 	"goim/internal/im"
+	kafkastore "goim/internal/infrastructure/kafka"
 	mysqlstore "goim/internal/infrastructure/mysql"
 	redisstore "goim/internal/infrastructure/redis"
 	"goim/internal/repository"
 	"goim/internal/service"
+	"goim/internal/worker"
 	"goim/pkg/config"
 	"goim/pkg/jwt"
 	"goim/pkg/logger"
@@ -50,6 +52,11 @@ type App struct {
 	mysql      *mysqlstore.Client
 	redis      *redisstore.Client
 	hub        *im.Hub
+	router     *im.Router
+	producer   *kafkastore.Producer
+	consumer   *kafkastore.Consumer
+	outbox     *worker.OutboxWorker
+	dispatcher *worker.Dispatcher
 	engine     *gin.Engine
 	server     *http.Server
 	ready      atomic.Bool
@@ -98,13 +105,25 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 	friends := repository.NewFriendRepository(mysqlClient.DB)
 	conversations := repository.NewConversationRepository(mysqlClient.DB)
 	messages := repository.NewMessageRepository(mysqlClient.DB)
+	outboxRepository := repository.NewOutboxRepository(mysqlClient.DB)
 	transactor := repository.NewTransactor(mysqlClient.DB)
 	authService := service.NewAuthService(users, sessions, tokens)
 	userService := service.NewUserService(users)
 	friendService := service.NewFriendService(friends, users, transactor)
 	conversationService := service.NewConversationService(conversations, friends, users, transactor)
 	messageService := service.NewMessageService(messages, conversations, friends, transactor)
-	webSocketHandler := handler.NewWebSocketHandler(a.hub, authService, messageService, cfg.Server.NodeID, redisClient)
+	messageRouter := im.NewRouter(redisClient, a.hub, cfg.Server.NodeID, a.instanceID)
+	authService.SetSessionKicker(messageRouter)
+	webSocketHandler := handler.NewWebSocketHandler(a.hub, authService, messageService, cfg.Server.NodeID, redisClient, messageRouter)
+	messageRouter.SetNotificationEncoder(webSocketHandler.EncodeNotification)
+	producer := kafkastore.NewProducer(cfg.Kafka)
+	consumer := kafkastore.NewConsumer(cfg.Kafka)
+	dispatcher := worker.NewDispatcher(messageService, redisClient, redisClient)
+	a.router = messageRouter
+	a.producer = producer
+	a.consumer = consumer
+	a.dispatcher = dispatcher
+	a.outbox = worker.NewOutboxWorker(outboxRepository, producer)
 
 	a.engine = router.New(router.Options{
 		NodeID:        cfg.Server.NodeID,
@@ -176,6 +195,16 @@ func (a *App) Close() error {
 		if a.hub != nil {
 			a.hub.Close()
 		}
+		if a.producer != nil {
+			if err := a.producer.Close(); err != nil {
+				errs = append(errs, fmt.Errorf("close kafka producer: %w", err))
+			}
+		}
+		if a.consumer != nil {
+			if err := a.consumer.Close(); err != nil {
+				errs = append(errs, fmt.Errorf("close kafka consumer: %w", err))
+			}
+		}
 		if a.redis != nil {
 			if err := a.redis.Close(); err != nil {
 				errs = append(errs, fmt.Errorf("close redis: %w", err))
@@ -205,8 +234,32 @@ func (a *App) Run(ctx context.Context) error {
 		}
 	}()
 
+	backgroundCtx, cancelBackground := context.WithCancel(ctx)
+	defer cancelBackground()
+	if err := a.router.Start(backgroundCtx); err != nil {
+		return fmt.Errorf("start node router: %w", err)
+	}
+	var background sync.WaitGroup
+	background.Add(2)
+	go func() {
+		defer background.Done()
+		a.outbox.Run(backgroundCtx)
+	}()
+	fatalBackground := make(chan error, 1)
+	go func() {
+		defer background.Done()
+		if err := a.consumer.Consume(backgroundCtx, a.dispatcher.Handle); err != nil {
+			fatalBackground <- fmt.Errorf("kafka consumer: %w", err)
+		}
+	}()
+
 	ln, err := net.Listen("tcp", a.server.Addr)
 	if err != nil {
+		cancelBackground()
+		a.hub.Close()
+		a.hub.Wait()
+		a.router.Wait()
+		background.Wait()
 		return fmt.Errorf("listen %s: %w", a.server.Addr, err)
 	}
 
@@ -222,23 +275,37 @@ func (a *App) Run(ctx context.Context) error {
 		zap.String("mode", a.cfg.Server.Mode),
 	)
 
+	var runErr error
+	serveStopped := false
 	select {
 	case <-ctx.Done():
-		a.ready.Store(false)
+	case err := <-serveErr:
+		serveStopped = true
+		if !errors.Is(err, http.ErrServerClosed) {
+			runErr = fmt.Errorf("http server: %w", err)
+		}
+	case err := <-fatalBackground:
+		runErr = err
+	}
+	a.ready.Store(false)
+	cancelBackground()
+	a.hub.Close()
+	if !serveStopped {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-		defer cancel()
 		if err := a.server.Shutdown(shutdownCtx); err != nil {
 			_ = a.server.Close()
-			return fmt.Errorf("shutdown http server: %w", err)
+			if runErr == nil {
+				runErr = fmt.Errorf("shutdown http server: %w", err)
+			}
 		}
+		cancel()
 		<-serveErr
-		logger.L().Info("http server stopped", zap.String("instance_id", a.instanceID))
-		return nil
-	case err := <-serveErr:
-		a.ready.Store(false)
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return fmt.Errorf("http server: %w", err)
 	}
+	a.hub.Wait()
+	a.router.Wait()
+	background.Wait()
+	if runErr == nil {
+		logger.L().Info("http server stopped", zap.String("instance_id", a.instanceID))
+	}
+	return runErr
 }

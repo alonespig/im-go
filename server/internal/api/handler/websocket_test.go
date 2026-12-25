@@ -42,6 +42,18 @@ func (s *wsMessageStore) FindBySenderClientID(_ context.Context, senderID uint64
 	return nil, repository.ErrNotFound
 }
 
+func (s *wsMessageStore) FindByID(_ context.Context, id uint64) (*model.Message, error) {
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	for _, message := range s.state.messages {
+		if message.ID == id {
+			copied := message
+			return &copied, nil
+		}
+	}
+	return nil, repository.ErrNotFound
+}
+
 func (s *wsMessageStore) Create(_ context.Context, message *model.Message) error {
 	s.state.mu.Lock()
 	defer s.state.mu.Unlock()
@@ -175,7 +187,7 @@ func TestWebSocketSendAuthReadyAcceptedAndLocalPush(t *testing.T) {
 	state := &wsTestState{nextSeq: 1}
 	messages := service.NewMessageService(&wsMessageStore{state}, &wsConversationStore{state}, wsFriendStore{}, wsTransactor{})
 	hub := im.NewHub()
-	wsHandler := NewWebSocketHandler(hub, wsTokenAuth{}, messages, "node-test", nil)
+	wsHandler := NewWebSocketHandler(hub, wsTokenAuth{}, messages, "node-test", nil, nil)
 	engine := gin.New()
 	engine.GET("/ws", wsHandler.Handle)
 	server := httptest.NewServer(engine)
@@ -250,7 +262,7 @@ func TestWebSocketRejectsMissingOrInvalidToken(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	state := &wsTestState{nextSeq: 1}
 	messages := service.NewMessageService(&wsMessageStore{state}, &wsConversationStore{state}, wsFriendStore{}, wsTransactor{})
-	wsHandler := NewWebSocketHandler(im.NewHub(), wsTokenAuth{}, messages, "node-test", nil)
+	wsHandler := NewWebSocketHandler(im.NewHub(), wsTokenAuth{}, messages, "node-test", nil, nil)
 	engine := gin.New()
 	engine.GET("/ws", wsHandler.Handle)
 	server := httptest.NewServer(engine)

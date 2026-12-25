@@ -310,3 +310,36 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 
 - 本机仍只有 Qt 5.14.2，缺少 Qt 6 与 WebSockets/Sql 的 Qt 6 开发包；本提交后未执行 Qt 6 编译、ctest 或 GUI 运行。不得把新增客户端源码标记为构建或交互验收通过。
 - 当前主窗尚未把真实会话列表和消息模型接入 UI，因此只完成底层实时客户端、SQLite 持久化和控制器；完整聊天界面随 M5 同步与 M6 联系人/群组界面继续实现。
+
+---
+
+## M4 — Outbox、Kafka、Redis 路由与双节点分发
+
+### 完成项
+
+- Redis 路由模块使用 Lua 原子实现：新 route 返回旧路由；30 秒心跳比较 `conn_id` 后为 90 秒租约续期；旧连接退出比较后删除，不能误删新 route；`im:node:{node_id}` 用 `SET NX PX` 阻止同名活跃实例覆盖，并支持比较式续租/退出清理。
+- `im.Router` 在节点 ready 前先领取节点租约并完成 notify/kick 两个 Pub/Sub 订阅；连接重定向先替换 Redis route，再注册本地 Hub；跨节点旧连接收到 `im:kick` 后按 `user_id + conn_id` 关闭；通知投递再次检查目标 conn_id。
+- `outboxRepository` 使用 READ COMMITTED 与 `FOR UPDATE SKIP LOCKED` 领取到期/超租约记录；mark publishing 时写随机 claim token、30 秒租约并递增 attempts；发布成功或重试均要求 event_id + publishing + claim token 同时匹配。
+- `worker.OutboxWorker` 约 1 秒扫描，Kafka 发布成功才写 published；失败按 1/2/4/8/16/32/60 秒上限加 0–25% 抖动；第 11 次仍失败保留为 failed，不删除数据。
+- `kafka-go` Producer 使用 conversation_id 为 key、Hash balancer、RequiredAcks=All、同步确认；Consumer 使用同一 group、`FetchMessage` 与成功处理后 `CommitMessages` 手动提交，暂时错误退避重试同一条记录。
+- `worker.Dispatcher` 消费事件后按 message_id 查询 MySQL 权威消息与当前有效成员，验证 conversation/seq 一致，再逐用户查 Redis route 并向目标节点发布轻量通知；离线 route 跳过，格式永久错误记录后提交 offset。
+- 目标节点 `WebSocketHandler.EncodeNotification` 按通知再次查询消息并校验用户当前成员与 joined_seq 可见边界，由 Router 按 conn_id 投递 `message.push`。生产装配已移除 M3 直接推送；仅显式不注入 Router 的单元测试保留本地 fallback。
+- 登出吊销会话后按当前 route.session_id 匹配发布 kick；错误 session 不关闭当前连接。
+- 新增 `deploy/Dockerfile`、`deploy/compose.yaml`、`deploy/nginx.conf`、配置模板与中文准备说明；节点配置位于被忽略的 `deploy/runtime/`，不提交凭据。
+
+### 实际执行与结果
+
+| 验证 | 结果 |
+| --- | --- |
+| `go test -v -count=1 ./internal/repository`（隔离 MySQL 13306） | 7 个集成测试全部通过；新增 Outbox 测试验证并发 SKIP LOCKED 不重复领取、租约到期接管 attempts 递增、旧 token 失效、publish/retry 状态与字段清理 |
+| `go test -v -count=1 ./internal/infrastructure/redis` | route 路由所有权/TTL、节点防重、notify/kick Pub/Sub 3 项使用 miniredis 兼容服务通过；真实 Redis 集成测试因本机二进制无法启动仍跳过 |
+| `go test -v -count=1 ./internal/im`、`./internal/worker` | Hub、Router 跨节点替换/kick/通知、Outbox 退避/第 11 次失败/格式错误、Dispatcher 在线筛选/暂时错误重试全部通过 |
+| 真实 Kafka 3.5.0 ZooKeeper 模式 + 隔离 MySQL + miniredis 兼容服务：`GOIM_TEST_KAFKA_BROKERS=127.0.0.1:19092 go test -run TestTwoNodesExchangeMessageThroughOutboxKafkaAndRedis ./internal/app` | 通过（5.59s）：两个 App 节点监听不同端口，auth.ready node_id 分别为 node-01/node-02；Alice node-01 发消息，Bob node-02 收到 push；数据库确认 Outbox status=2 |
+| `go test -count=1 ./...`、`go vet ./...`、`go build -o bin/goim.exe .`、`gofmt -l .` | 最终提交前执行并通过 |
+
+### 未验证与限制
+
+- 本机 Redis 3.0 Windows 可执行文件启动时报“无效的系统 DLL 重定位 / 共享 SYSTEM DLL 内存范围”，无法作为真实 Redis 进程运行；路由/PubSub 自动测试使用协议兼容的嵌入式测试服务。最终验收仍需在真实 Redis 7 进程或 Compose 中复验。
+- KRaft 单 broker 在本机 Windows 临时目录写 `quorum-state` 原子替换被占用而失败，因此 Kafka 自动联调使用同版本 kafka-go 兼容的 ZooKeeper 模式真实 broker；生产 Compose 仍使用 KRaft 3.8 配置但未实际启动。
+- Docker daemon 不可用，Compose/Nginx/Dockerfile 未实际部署；`deploy/README.md` 已明确记录，不能视为部署验收通过。
+- 双节点测试是两个 App 实例在同一测试进程内运行独立 HTTP/Kafka 消费循环，并通过真实 TCP 互相通信；尚需 M8 用两个独立操作系统进程与真实 Redis/Compose 复验。

@@ -23,6 +23,8 @@ const ProtocolVersion = 1
 type Hub struct {
 	mu      sync.RWMutex
 	clients map[uint64]*Client
+	connWG  sync.WaitGroup
+	closed  bool
 }
 
 // NewHub 创建本地连接中心。
@@ -39,6 +41,7 @@ type Client struct {
 	send      chan []byte
 	done      chan struct{}
 	closeOnce sync.Once
+	inHub     bool
 }
 
 // NewClient 为已认证连接创建客户端包装。
@@ -55,14 +58,26 @@ func (c *Client) ConnID() string {
 }
 
 // Register 以原子方式替换同一用户在本节点的旧连接。
-func (h *Hub) Register(client *Client) {
+func (h *Hub) Register(client *Client) bool {
 	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		client.Close()
+		return false
+	}
 	old := h.clients[client.userID]
+	if old != nil && old.inHub {
+		old.inHub = false
+		h.connWG.Done()
+	}
 	h.clients[client.userID] = client
+	client.inHub = true
+	h.connWG.Add(1)
 	h.mu.Unlock()
 	if old != nil && old != client {
 		old.Close()
 	}
+	return true
 }
 
 // Unregister 只删除仍指向当前客户端的映射，旧连接退出不能误删新连接。
@@ -73,6 +88,10 @@ func (h *Hub) Unregister(client *Client) {
 	h.mu.Lock()
 	if h.clients[client.userID] == client {
 		delete(h.clients, client.userID)
+		if client.inHub {
+			client.inHub = false
+			h.connWG.Done()
+		}
 	}
 	h.mu.Unlock()
 }
@@ -91,6 +110,39 @@ func (h *Hub) Send(userID uint64, payload []byte) bool {
 		return false
 	}
 	return true
+}
+
+// SendToConnection 只向 conn_id 仍匹配的本地连接投递，拒绝向已被替换的旧连接发送。
+func (h *Hub) SendToConnection(userID uint64, connID string, payload []byte) bool {
+	h.mu.RLock()
+	client := h.clients[userID]
+	h.mu.RUnlock()
+	if client == nil || client.ConnID() != connID {
+		return false
+	}
+	if !client.TrySend(payload) {
+		h.Unregister(client)
+		client.Close()
+		return false
+	}
+	return true
+}
+
+// CloseConnection 只关闭与指定 conn_id 匹配的连接。
+func (h *Hub) CloseConnection(userID uint64, connID string) {
+	h.mu.Lock()
+	client := h.clients[userID]
+	if client == nil || client.ConnID() != connID {
+		h.mu.Unlock()
+		return
+	}
+	delete(h.clients, userID)
+	if client.inHub {
+		client.inHub = false
+		h.connWG.Done()
+	}
+	h.mu.Unlock()
+	client.Close()
 }
 
 // SendJSON 将对象编码后投递，调用方在发送路径外持锁时不依赖此方法。
@@ -156,15 +208,20 @@ func (c *Client) WritePump() {
 // Close 关闭当前节点全部实时连接，用于优雅停止。
 func (h *Hub) Close() {
 	h.mu.Lock()
+	h.closed = true
 	clients := make([]*Client, 0, len(h.clients))
 	for _, client := range h.clients {
 		clients = append(clients, client)
 	}
-	clear(h.clients)
 	h.mu.Unlock()
 	for _, client := range clients {
 		client.Close()
 	}
+}
+
+// Wait 等待所有已注册连接完成注销，用于优雅停止时清理路由。
+func (h *Hub) Wait() {
+	h.connWG.Wait()
 }
 
 // ConnectionCount 返回本节点当前连接数，用于观测与测试。

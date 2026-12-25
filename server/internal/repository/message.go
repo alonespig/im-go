@@ -13,6 +13,7 @@ import (
 // MessageRepository 定义消息与异步 Outbox 的持久化契约。
 type MessageRepository interface {
 	FindBySenderClientID(ctx context.Context, senderID uint64, clientMsgID string) (*model.Message, error)
+	FindByID(ctx context.Context, id uint64) (*model.Message, error)
 	Create(ctx context.Context, message *model.Message) error
 	CreateOutbox(ctx context.Context, outbox *model.MessageOutbox) error
 	ListMessages(ctx context.Context, conversationID uint64, joinedSeq int64, afterSeq, beforeSeq *int64, limit int) ([]model.Message, error)
@@ -39,6 +40,18 @@ func (r *messageRepository) FindBySenderClientID(ctx context.Context, senderID u
 	}
 	if err != nil {
 		return nil, fmt.Errorf("find message by client id: %w", err)
+	}
+	return &message, nil
+}
+
+func (r *messageRepository) FindByID(ctx context.Context, id uint64) (*model.Message, error) {
+	var message model.Message
+	err := databaseFor(ctx, r.db).Where("id = ?", id).Take(&message).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find message by id: %w", err)
 	}
 	return &message, nil
 }

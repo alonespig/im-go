@@ -31,6 +31,14 @@ func (r *fakeMessageRepository) FindBySenderClientID(_ context.Context, senderID
 	return nil, repository.ErrNotFound
 }
 
+func (r *fakeMessageRepository) FindByID(_ context.Context, id uint64) (*model.Message, error) {
+	message, ok := r.messages[id]
+	if !ok {
+		return nil, repository.ErrNotFound
+	}
+	return &message, nil
+}
+
 func (r *fakeMessageRepository) Create(_ context.Context, message *model.Message) error {
 	for _, existing := range r.messages {
 		if existing.SenderID == message.SenderID && existing.ClientMsgID == message.ClientMsgID {

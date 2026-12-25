@@ -291,6 +291,44 @@ func (s *MessageService) History(ctx context.Context, userID, conversationID uin
 	return &MessageHistoryPage{Items: rows, HasMore: hasMore, NextSeq: nextSeq}, nil
 }
 
+// GetVisible 按消息 ID 读取权威消息，并再次校验目标用户当前成员身份与 joined_seq 可见边界。
+func (s *MessageService) GetVisible(ctx context.Context, userID, messageID uint64) (*model.Message, error) {
+	if userID == 0 {
+		return nil, errcode.ErrUnauthenticated
+	}
+	message, err := s.messages.FindByID(ctx, messageID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, errcode.ErrMessageNotFound.Wrap(err)
+		}
+		return nil, err
+	}
+	member, err := s.conversations.FindMember(ctx, message.ConversationID, userID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, errcode.ErrNotConversationMember.Wrap(err)
+		}
+		return nil, err
+	}
+	if !member.IsCurrent() || message.Seq <= member.JoinedSeq {
+		return nil, errcode.ErrNotConversationMember
+	}
+	return message, nil
+}
+
+// GetForDispatch 读取消费者分发所需的权威消息与当前有效成员，不在 Kafka 事件中信任接收人列表。
+func (s *MessageService) GetForDispatch(ctx context.Context, messageID uint64) (*model.Message, []uint64, error) {
+	message, err := s.messages.FindByID(ctx, messageID)
+	if err != nil {
+		return nil, nil, err
+	}
+	recipients, err := s.conversations.ListCurrentMemberIDs(ctx, message.ConversationID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return message, recipients, nil
+}
+
 func normalizeTextContent(raw model.JSON) (model.JSON, error) {
 	if len(raw) == 0 || !json.Valid(raw) {
 		return nil, errcode.ErrMessagePayload.Wrap(errors.New("消息内容必须是 JSON 对象"))

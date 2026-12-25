@@ -17,6 +17,7 @@ CMakeLists.txt.user
 /runtime/
 /logs/
 /server/runtime/
+/deploy/runtime/
 *.log
 *.db
 *.sqlite

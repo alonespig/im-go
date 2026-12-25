@@ -522,6 +522,40 @@ func TestLogoutRequiresSessionID(t *testing.T) {
 	}
 }
 
+type recordingSessionKicker struct {
+	calls int
+	user  uint64
+	sess  uint64
+}
+
+func (k *recordingSessionKicker) KickSession(_ context.Context, userID, sessionID uint64) error {
+	k.calls++
+	k.user = userID
+	k.sess = sessionID
+	return nil
+}
+
+func TestLogoutKicksRevokedRealtimeSession(t *testing.T) {
+	f := newAuthFixture()
+	user := f.seedUser(t, "alice", "correct-horse")
+	login, err := f.svc.Login(context.Background(), "alice", "correct-horse", "")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	claims, err := f.tokens.Parse(login.AccessToken)
+	if err != nil {
+		t.Fatalf("parse access token: %v", err)
+	}
+	kicker := &recordingSessionKicker{}
+	f.svc.SetSessionKicker(kicker)
+	if err := f.svc.Logout(context.Background(), claims.SessionID); err != nil {
+		t.Fatalf("logout: %v", err)
+	}
+	if kicker.calls != 1 || kicker.user != user.ID || kicker.sess != claims.SessionID {
+		t.Fatalf("吊销会话后应踢除对应实时连接: kicker=%+v", kicker)
+	}
+}
+
 func TestLogoutPropagatesStoreError(t *testing.T) {
 	storeErr := errors.New("db down")
 	f := newAuthFixture()

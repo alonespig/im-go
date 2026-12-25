@@ -44,6 +44,7 @@ func TestHubReplacesOldConnectionAndIsolatesSlowClient(t *testing.T) {
 	if replacement.TrySend([]byte("x")) {
 		t.Fatal("Hub 关闭后连接不应继续接受发送")
 	}
+	hub.Unregister(replacement)
 	if hub.ConnectionCount() != 0 {
 		t.Fatalf("Hub 关闭后连接数应为 0，实际=%d", hub.ConnectionCount())
 	}

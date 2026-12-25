@@ -45,7 +45,7 @@
 | A-05 | 登录对“用户不存在”直接失败，仅存在用户执行 bcrypt | 响应时间可形成账号枚举侧信道 | 已对不存在账号执行固定成本 dummy bcrypt，错误对外统一 |
 | A-06 | HTTP JSON 请求未统一限制体积 | 未认证的大请求可消耗内存 | 已为 JSON 路由增加 1 MiB 上限、413 业务码及超限集成测试 |
 | A-07 | Nginx 后当前不信任代理地址，IP 限流会集中于代理 IP | 多用户共享注册/登录额度，容易误限流 | 部署阶段根据明确上游地址配置可信代理，并测试伪造头被拒绝 |
-| A-08 | 登出只吊销 HTTP 会话，尚无 WebSocket 踢线 | 已建立的实时连接不会立即结束 | M3/M4 会话校验、Redis route 与 `im:kick` 联调 |
+| A-08 | 登出只吊销 HTTP 会话，尚无 WebSocket 踢线 | 已建立的实时连接不会立即结束 | 已按 route.session_id 匹配发布 Redis kick，并通过服务与路由测试，吊销时关闭当前 connection |
 | A-09 | 缺少 Repository 事务边界与消息一致性实现 | M2 起并发建房、消息 seq/Outbox 易出错 | 已实现显式事务边界；M2 建房与 M3 消息 seq/Outbox 已通过真实 MySQL 并发测试 |
 | A-10 | 配置要求 MinIO 必填，但客户端尚未连接 | 占位配置可用，但容易误解为已接入 | M7 接入并明确就绪检查 |
 | A-11 | `Login` 创建 session 后若签发 token 异常会留下有效 session | 极端错误下遗留无令牌可用的会话 | 已补偿吊销会话并增加失败注入测试 |
@@ -57,10 +57,10 @@
 | A-12 | 仅 M0/M1：配置、错误、认证、用户搜索已有实现与测试 | 已核验 |
 | A-13 | 好友申请、单聊会话、群组、成员边界、消息与附件完全缺失 | 好友申请与单聊后端已在 M2 实现；群组、消息与附件待后续里程碑 |
 | A-14 | WebSocket Hub、协议、心跳、限流与慢连接保护缺失 | M3 单节点 Hub、消息发送/推送、心跳、写队列与限流已实现；跨节点路由留 M4 |
-| A-15 | Redis 路由、Kafka 生产者/消费者、Outbox Worker 与多节点互发缺失 | Outbox 已与消息同事务写入；发布 Worker、Kafka、Redis 路由仍待 M4 |
+| A-15 | Redis 路由、Kafka 生产者/消费者、Outbox Worker 与多节点互发缺失 | 已实现并经真实 MySQL + Kafka 与 Redis 兼容测试服务双节点自动联调；仍需在 M8 用真实 Redis 进程与独立 OS 进程复验 |
 | A-16 | 增量历史、ACK/已读、Qt 四触发同步与 SQLite 游标缺失 | M5 实现 |
 | A-17 | MinIO 上传、鉴权下载、附件绑定与补偿缺失 | M7 实现 |
-| A-18 | 无 Docker Compose、Nginx、双节点部署与故障测试 | M4/M8 实现 |
+| A-18 | 无 Docker Compose、Nginx、双节点部署与故障测试 | 已编写 Dockerfile、Compose、Nginx 与忽略的节点配置流程；本机 Docker daemon 不可用，尚未实际部署，故障测试留 M8 |
 | A-19 | Qt 6 工程完全缺失 | 已建立独立 CMake 工程、登录/主窗外壳及 M3 WebSocket/SQLite 客户端层；当前机器缺 Qt 6，Configure 已实际确认阻塞，待安装后编译与界面验收 |
 | A-20 | 尚未执行双节点、Kafka 故障、乱序重放、群聊与文件端到端验收 | 不得标记完成，按里程碑补测 |
 
