@@ -65,6 +65,9 @@ func runServer(cmd *cobra.Command, _ []string) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	application := app.New(cfg, app.Options{})
+	application, err := app.New(cfg, app.Options{})
+	if err != nil {
+		return err
+	}
 	return application.Run(ctx)
 }
