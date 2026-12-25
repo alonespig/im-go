@@ -30,6 +30,7 @@ const (
 	CodeFriendRequestForbidden = 13004
 	CodeAlreadyFriends         = 13005
 	CodeCannotFriendSelf       = 13006
+	CodeFriendRequestHandled   = 13007
 
 	CodeConversationNotFound     = 14001
 	CodeNotConversationMember    = 14002
@@ -83,6 +84,7 @@ var (
 	ErrFriendRequestForbidden = New(CodeFriendRequestForbidden, "not allowed to modify this friend request")
 	ErrAlreadyFriends         = New(CodeAlreadyFriends, "users are already friends")
 	ErrCannotFriendSelf       = New(CodeCannotFriendSelf, "cannot send a friend request to yourself")
+	ErrFriendRequestHandled   = New(CodeFriendRequestHandled, "friend request has already been handled")
 
 	ErrConversationNotFound     = New(CodeConversationNotFound, "conversation not found")
 	ErrNotConversationMember    = New(CodeNotConversationMember, "not a member of this conversation")

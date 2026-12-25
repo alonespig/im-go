@@ -61,4 +61,4 @@ ctest --test-dir client/qt/build -C Debug --output-on-failure
 
 ## 当前状态
 
-项目正在从已有 M0/M1 实现逐阶段继续开发。已完成的准确范围、测试命令、阻塞环境与已知技术债只记录在 [`docs/PROGRESS.md`](docs/PROGRESS.md)；尚未完成的功能不会被标记为已验收。
+项目正在按 M0–M8 逐阶段开发，当前已实现并验证到 M2 后端（认证、用户、好友申请与单聊会话）。已完成的准确范围、测试命令、阻塞环境与已知技术债只记录在 [`docs/PROGRESS.md`](docs/PROGRESS.md)，接口见 [`docs/API.md`](docs/API.md)；尚未完成的功能不会被标记为已验收。

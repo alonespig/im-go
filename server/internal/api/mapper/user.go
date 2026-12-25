@@ -7,8 +7,75 @@ import (
 
 	"goim/internal/api/dto"
 	"goim/internal/model"
+	"goim/internal/repository"
 	"goim/internal/service"
 )
+
+// ToFriendRequestResponse 将好友申请记录转换为不泄露内部信息的 DTO。
+func ToFriendRequestResponse(details repository.FriendRequestDetails) dto.FriendRequestResponse {
+	request := details.Request
+	response := dto.FriendRequestResponse{
+		ID:          strconv.FormatUint(request.ID, 10),
+		RequesterID: strconv.FormatUint(request.RequesterID, 10),
+		TargetID:    strconv.FormatUint(request.TargetID, 10),
+		Remark:      request.Remark,
+		Status:      request.Status,
+		CreatedAt:   request.CreatedAt.UTC(),
+		UpdatedAt:   request.UpdatedAt.UTC(),
+	}
+	if details.Requester != nil {
+		requester := ToUserResponse(*details.Requester)
+		response.Requester = &requester
+	}
+	if details.Target != nil {
+		target := ToUserResponse(*details.Target)
+		response.Target = &target
+	}
+	return response
+}
+
+// ToFriendRequestResponses 批量转换好友申请记录并保证空列表编码为 []。
+func ToFriendRequestResponses(details []repository.FriendRequestDetails) []dto.FriendRequestResponse {
+	responses := make([]dto.FriendRequestResponse, 0, len(details))
+	for _, detail := range details {
+		responses = append(responses, ToFriendRequestResponse(detail))
+	}
+	return responses
+}
+
+// ToDirectConversationResponse 将单聊聚合结果转换为当前用户视角的会话 DTO。
+func ToDirectConversationResponse(result *service.DirectConversation) dto.ConversationResponse {
+	if result == nil || result.Conversation == nil || result.Member == nil {
+		return dto.ConversationResponse{}
+	}
+	conversation := result.Conversation
+	member := result.Member
+	response := dto.ConversationResponse{
+		ID:            strconv.FormatUint(conversation.ID, 10),
+		Type:          conversation.Type,
+		Name:          conversation.Name,
+		AvatarKey:     conversation.AvatarKey,
+		JoinedSeq:     strconv.FormatInt(member.JoinedSeq, 10),
+		LastSeq:       strconv.FormatInt(conversation.NextSeq-1, 10),
+		LastReadSeq:   strconv.FormatInt(member.LastReadSeq, 10),
+		UnreadCount:   "0",
+		LastMessageAt: conversation.LastMessageAt,
+		CreatedAt:     conversation.CreatedAt.UTC(),
+		UpdatedAt:     conversation.UpdatedAt.UTC(),
+	}
+	if conversation.OwnerID != nil {
+		owner := strconv.FormatUint(*conversation.OwnerID, 10)
+		response.OwnerID = &owner
+	}
+	if conversation.LastMessageID != nil {
+		messageID := strconv.FormatUint(*conversation.LastMessageID, 10)
+		response.LastMessageID = &messageID
+	}
+	if result.Peer != nil {
+		response.Peer = ToUserResponse(*result.Peer)
+	}
+	return response
+}
 
 // ToUserResponse converts a user model to its public DTO.
 func ToUserResponse(user model.User) dto.UserResponse {

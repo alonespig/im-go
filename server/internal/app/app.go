@@ -92,8 +92,13 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 	tokens := jwt.NewManager(cfg.JWT.Secret, cfg.JWT.Expire)
 	users := repository.NewUserRepository(mysqlClient.DB)
 	sessions := repository.NewSessionRepository(mysqlClient.DB)
+	friends := repository.NewFriendRepository(mysqlClient.DB)
+	conversations := repository.NewConversationRepository(mysqlClient.DB)
+	transactor := repository.NewTransactor(mysqlClient.DB)
 	authService := service.NewAuthService(users, sessions, tokens)
 	userService := service.NewUserService(users)
+	friendService := service.NewFriendService(friends, users, transactor)
+	conversationService := service.NewConversationService(conversations, friends, users, transactor)
 
 	a.engine = router.New(router.Options{
 		NodeID:        cfg.Server.NodeID,
@@ -101,6 +106,8 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 		Ready:         a.Ready,
 		Auth:          handler.NewAuthHandler(authService),
 		Users:         handler.NewUserHandler(userService),
+		Friends:       handler.NewFriendHandler(friendService),
+		Conversations: handler.NewConversationHandler(conversationService),
 		Authenticator: authService,
 		Limiter:       redisClient,
 		RegisterAPI:   opts.RegisterAPI,

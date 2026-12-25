@@ -66,6 +66,7 @@ var codeStatus = map[int]int{
 	errcode.CodeFriendRequestForbidden: http.StatusForbidden,
 	errcode.CodeAlreadyFriends:         http.StatusConflict,
 	errcode.CodeCannotFriendSelf:       http.StatusBadRequest,
+	errcode.CodeFriendRequestHandled:   http.StatusConflict,
 
 	errcode.CodeConversationNotFound:     http.StatusNotFound,
 	errcode.CodeNotConversationMember:    http.StatusForbidden,

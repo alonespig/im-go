@@ -114,7 +114,7 @@ func TestEveryPredefinedCodeHasHTTPStatus(t *testing.T) {
 		errcode.CodeSessionRevoked, errcode.CodeUserNotFound, errcode.CodeInvalidCredentials,
 		errcode.CodeUsernameExists, errcode.CodeUserDisabled, errcode.CodeNotFriends,
 		errcode.CodeFriendRequestExists, errcode.CodeFriendRequestNotFound, errcode.CodeFriendRequestForbidden,
-		errcode.CodeAlreadyFriends, errcode.CodeCannotFriendSelf, errcode.CodeConversationNotFound,
+		errcode.CodeAlreadyFriends, errcode.CodeCannotFriendSelf, errcode.CodeFriendRequestHandled, errcode.CodeConversationNotFound,
 		errcode.CodeNotConversationMember, errcode.CodeInvalidConversationType, errcode.CodeDirectRequiresFriendship,
 		errcode.CodeMessageIDConflict, errcode.CodeMessagePayload, errcode.CodeMessageNotFound, errcode.CodeMessageTooLarge,
 		errcode.CodeGroupFull, errcode.CodeGroupForbidden, errcode.CodeGroupOwnerCannotLeave, errcode.CodeGroupLimit,

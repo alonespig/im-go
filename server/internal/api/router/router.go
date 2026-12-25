@@ -20,6 +20,8 @@ type Options struct {
 	Ready         func() bool
 	Auth          *handler.AuthHandler
 	Users         *handler.UserHandler
+	Friends       *handler.FriendHandler
+	Conversations *handler.ConversationHandler
 	Authenticator middleware.Authenticator
 	Limiter       middleware.RateLimiter
 	RegisterAPI   func(v1 *gin.RouterGroup)
@@ -80,7 +82,7 @@ func registerPublicRoutes(v1 *gin.RouterGroup, opts Options) {
 
 // registerAuthenticatedRoutes installs endpoints behind the Auth middleware.
 func registerAuthenticatedRoutes(v1 *gin.RouterGroup, opts Options) {
-	if opts.Auth == nil && opts.Users == nil {
+	if opts.Auth == nil && opts.Users == nil && opts.Friends == nil && opts.Conversations == nil {
 		return
 	}
 	authed := v1.Group("",
@@ -96,5 +98,15 @@ func registerAuthenticatedRoutes(v1 *gin.RouterGroup, opts Options) {
 			middleware.RateLimit(opts.Limiter, middleware.SearchRateLimitPerUser, middleware.SearchRateLimitWindow, middleware.UserRateLimitKey("search")),
 			opts.Users.Search,
 		)
+	}
+	if opts.Friends != nil {
+		authed.POST("/friends/requests", opts.Friends.SendRequest)
+		authed.GET("/friends/requests", opts.Friends.ListRequests)
+		authed.PATCH("/friends/requests/:id", opts.Friends.Respond)
+		authed.GET("/friends", opts.Friends.ListFriends)
+		authed.DELETE("/friends/:user_id", opts.Friends.RemoveFriend)
+	}
+	if opts.Conversations != nil {
+		authed.POST("/conversations/direct", opts.Conversations.CreateDirect)
 	}
 }

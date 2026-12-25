@@ -205,3 +205,37 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 - 登录会话创建后若 JWT 签发失败，服务会补偿吊销该会话；增加失败注入单元测试验证不遗留未吊销会话。
 - 普通 JSON API 增加 1 MiB 请求体上限；新增业务码 `10007` 与 HTTP 413 映射，超限请求不会进入用户创建逻辑。
 - 实际执行 `gofmt`、`go test -count=1 ./internal/service ./internal/api/response ./internal/api/middleware ./internal/api/router` 与 `go vet ./internal/service ./internal/api/...`，全部通过。
+
+---
+
+## M2 — 好友申请与单聊会话后端
+
+### 完成项
+
+- Repository 新增 `Transactor` 事务边界、`FriendRepository` 与 `ConversationRepository` 接口及私有 GORM 实现；Service 通过事务上下文调用仓储，GORM 类型不越过 Repository 层。
+- `FriendService` 实现发送、接受、拒绝、取消、列表与删除好友。接受/拒绝/取消在事务内使用 `SELECT ... FOR UPDATE` 锁定申请并检查操作者身份；接受与创建无序友关系同事务提交。
+- `ConversationService` 实现好友校验、唯一有序用户对查询及事务创建 `conversations`、`direct_pairs` 与两名 `conversation_members`；并发创建冲突后读取已提交会话。
+- 新增 HTTP 路由：`POST/GET /friends/requests`、`PATCH /friends/requests/:id`、`GET /friends`、`DELETE /friends/:user_id`、`POST /conversations/direct`。DTO 中所有 ID、seq 均为十进制字符串，Mapper 只输出公开用户资料。
+- 新增错误码 `13007`（好友申请已处理）及对应 HTTP 409 映射。
+- 新增服务层内存仓储测试，覆盖申请生命周期、重复/反向重复申请、越权处理、取消、删除、非好友建单聊、重复单聊及自己/不存在用户边界。
+- 新增真实 MySQL 集成测试 `TestFriendAndDirectConversationTransactions`：验证重复申请唯一约束、两个并发 accept 仅一次成功、两个方向并发创建单聊只产生一个会话和两名成员。
+
+### 实际执行的命令与结果
+
+| 命令 | 结果 |
+| --- | --- |
+| `gofmt -w ...`（本次新增与修改 Go 文件） | 完成 |
+| `go test -count=1 ./internal/service` | 通过 |
+| 启动隔离 MySQL 8.0.43（`127.0.0.1:13306`、独立 `runtime/mysql-data`）后执行 `GOIM_TEST_MYSQL_DSN=..._test go test -v -count=1 ./internal/repository` | 5 个集成测试全部通过，包含 M1 既有 4 项与 M2 新增 1 项 |
+| `go test -count=1 ./...`、`go vet ./...`、`go build -o bin/goim.exe .` | 全部通过，构建成功；`gofmt -l .` 无输出 |
+
+### 接口与文档
+
+- 新增 `docs/API.md`，记录 M0–M2 接口、分页、错误码及好友/单聊请求响应。
+- `api/README.md`、根 README 与 `docs/AUDIT.md` 同步更新到 M2 后端状态。
+
+### 剩余事项
+
+- Qt 客户端认证/主窗/会话外壳尚未在本节提交，下一步同步建立独立 CMake 工程。
+- 好友列表分页、HTTP 端到端和 Qt 界面交互仍需在 Qt 与完整集成验证中继续补测。
+- 消息、WebSocket、Outbox 与 Redis 路由尚未实现，不将 M2 整体标为已完成。
