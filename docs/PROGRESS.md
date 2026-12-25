@@ -89,3 +89,80 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 - `9c23c57` feat: add unified errors and responses
 - `aed2299` feat: add application server entrypoint
 - 最新一条 `docs: record M0 progress`（本文件所在提交）
+
+## M1 — 持久化基础与账号认证
+
+### 完成项
+
+- **数据库初始化脚本** `sql/init.sql`：建库后由脚本创建 10 张表（`users`、`user_sessions`、`friend_requests`、`friendships`、`conversations`、`direct_pairs`、`conversation_members`、`messages`、`message_outbox`、`attachments`），InnoDB / utf8mb4_0900_ai_ci / `DATETIME(3)`（UTC），全部 `CREATE TABLE IF NOT EXISTS` 可重复执行；不使用 AutoMigrate，不加 migrate 命令。
+- **模型与仓储层** `internal/model`、`internal/repository`：User / Session 仓储（注册、按用户名查询、搜索、会话创建、按哈希查找、轮换、吊销），仓储错误统一映射为 `errcode.AppError`，不向调用方泄露驱动错误。
+- **基础设施客户端** `internal/infrastructure/mysql`（GORM + 连接池，启动 `Ping` 校验）、`internal/infrastructure/redis`（go-redis/v9，固定窗口限流 Lua 脚本 `Allow`，误配置为 no-op）。
+- **认证原语**：`pkg/jwt`（HS256，claims 含十进制字符串 `uid`/`sid` 与 `iat`/`exp`，过期/非法分别返回 `ErrTokenExpired` / `ErrTokenInvalid`）；`pkg/utils`（bcrypt 密码哈希/校验、32 字节随机 refresh token、SHA-256 哈希）。
+- **Service 层** `internal/service`：`AuthService`（注册、登录、刷新轮换、登出吊销、按 access token 鉴权并检查会话是否已吊销）、`UserService`（`/users/me` 与搜索校验及分页）。
+- **API 层** `internal/api/{dto,mapper,handler,response,middleware,router}`：
+  - `POST /api/v1/auth/register`（201，仅返回用户 DTO）、`POST /api/v1/auth/login`、`POST /api/v1/auth/refresh`、`POST /api/v1/auth/logout`（需认证）、`GET /api/v1/users/me`（需认证）、`GET /api/v1/users/search?q=&page=&page_size=`（需认证）。
+  - 鉴权中间件 `middleware.Auth`：Bearer JWT → 校验签名/过期 → 查会话 `revoked_at` → 注入 `auth.user_id` / `auth.session_id`；错误分别映射 10001/11001/11004/11005。
+  - 限流中间件 `middleware.RateLimit`：注册 10 次/分/IP、登录 30 次/分/IP、刷新 60 次/分/IP（键 `im:rate:auth:{action}:{ip}`）、搜索 60 次/分/用户（键 `im:rate:{uid}:search`）；Redis 出错时放行（fail-open）并记录。
+  - Mapper 只构建 DTO，不暴露 `password_hash`、`refresh_hash` 或底层错误；所有 ID 字段为十进制字符串。
+- **依赖装配** `internal/app/app.go`：`app.New` 先校验配置并设置 Gin 模式，再依次打开 MySQL 与 Redis（超时 10s，后者失败时关闭前者），装配仓储/服务/Handler/路由；`Ready()` 在 MySQL 与 Redis 均 `Ping`（2s 超时）成功时返回 true；`Close()` 幂等，依次关闭 Redis 与 MySQL 并合并错误；`Run` 优雅停止后关闭依赖。
+- **测试**：单元测试覆盖 `AppError`/response 映射、mapper 字段脱敏、JWT、密码工具、AuthService/UserService（fake 仓储）、鉴权与限流中间件、完整路由（fake 服务）；集成测试（MySQL 仓储、Schema 幂等、AuthService 真实 MySQL、Redis 限流器）由环境变量 `GOIM_TEST_MYSQL_DSN` / `GOIM_TEST_REDIS_ADDR` 门控，未设置时 `t.Skipf`。
+
+### 实际执行的命令与结果
+
+本地隔离环境（不触碰本机 3306 MySQL 与 6379 Redis，数据位于被忽略的 `runtime/`）：
+
+- MySQL 8.0.43 隔离实例：`mysqld.exe --no-defaults --basedir=... --datadir=E:/GoIM/runtime/mysql-data --port=13306 --bind-address=127.0.0.1 --mysqlx=0 ...`，本地 root 密码 `goim-local-dev`；创建 `distributed_im` 与 `distributed_im_test` 两个库，各自执行两次 `sql/init.sql`，均得到 10 张表（幂等）。
+- Redis 隔离实例：`redis-server.exe --port 16379 --bind 127.0.0.1 --save "" --appendonly no ...`。
+
+| 命令 | 结果 |
+| --- | --- |
+| `gofmt -l cmd internal pkg` | 无输出 |
+| `go vet ./...` | 通过 |
+| `go test -count=1 ./...`（不设集成测试环境变量） | 全部 ok：mapper 1.163s、middleware 0.560s、response 0.614s、router 1.998s、infrastructure/redis 0.513s、model 0.133s、repository 0.532s、service 3.047s、config 0.534s、errcode 0.147s、jwt 0.492s、utils 0.683s；dto/handler/app/infrastructure/mysql/logger 无测试文件 |
+| `PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...`（需先 `subst G: 'E:\Compile environment\msys64'`） | 全部 ok（router 25.114s、service 40.927s，其余 1–6s） |
+| `go build -o bin/goim.exe .` | 成功 |
+| `GOIM_TEST_MYSQL_DSN="root:goim-local-dev@tcp(127.0.0.1:13306)/distributed_im_test?charset=utf8mb4&parseTime=true&loc=UTC&multiStatements=true" GOIM_TEST_REDIS_ADDR="127.0.0.1:16379" go test -v -count=1 ./internal/repository/ ./internal/infrastructure/redis/` | 通过：`TestMySQLSchemaIsIdempotent`、`TestUserRepositoryCRUDAndSearch`、`TestSessionRepositoryLifecycle`、`TestAuthServiceWithMySQLRepositories`（repository ok 0.781s）；`TestRedisRateLimiterIntegration`（redis ok 0.452s） |
+
+真实进程端到端验证：`./bin/goim.exe server --port 18080 --node-id node-01` 连接隔离 MySQL 13306 与 Redis 16379，再执行 `"/e/Compile environment/Python/Python3.8.10/python" runtime/verify_m1.py`（被忽略的本地脚本，仅用标准库 `urllib`），全部检查通过：
+
+- `/healthz` 200 status=ok；`/readyz` 200 status=ready。
+- 注册畸形 JSON → 400/10001；大写用户名注册 → 201，响应 `data.username` 已归一化为小写、`id` 为十进制字符串、`nickname` 为 `E2E 用户` 原样保留，响应体无 `password_hash`/`refresh`/明文密码；重复用户名 → 409/12003；过短用户名 `ab` → 400/10001。
+- 错误密码登录 → 401/12002；大写用户名 + `device_id` 登录 → 200，返回 `user`/`access_token`/`refresh_token`/`expires_at`，无敏感字段。
+- `/users/me` 无 token → 401/11001；伪造 token → 401/11004；合法 token → 200。
+- `/users/search?q=...&page=1&page_size=10` → 200，包含自己，无敏感字段，所有 `id` 为字符串；`page=101&page_size=101` → 400/10001。
+- 刷新 → 200 且新 `refresh_token` 与旧值不同；旧 refresh 复用 → 401/11004；新 access 调 `/users/me` → 200。
+- 登出 → 200 `data=null`；登出后 `/users/me` → 401/11005；登出后 refresh → 401/11005。
+- 第二个用户注册（201）+ 登录（200），连续 60 次搜索均 200，第 61 次 → 429/10003。
+
+数据库与日志核对（`mysql.exe --no-defaults -h127.0.0.1 -P13306 -uroot -pgoim-local-dev distributed_im ...`）：
+
+- `users.password_hash` 以 `$2a$` 开头、长度 60，不等于明文；中文昵称 `E2E 用户` 存储正确。
+- `user_sessions.refresh_hash` 为 64 位小写十六进制（`^[0-9a-f]{64}$` 匹配 1），登出会话 `revoked_at = 2026-12-25 16:42:48.148`，另一会话 `revoked_at IS NULL`。
+- 服务日志（`runtime/logs/m1-server.log`）中未出现密码、`Bearer`/JWT 前缀或 `refresh_token`，无 warn/error 行；访问日志只含 `node_id`/`request_id`/`method`/`path`/`status`/`latency_ms`/`client_ip`。
+
+验证结束后已停止服务进程（`tasklist` 无 `goim.exe`）；隔离 MySQL/Redis 继续运行供后续阶段使用。
+
+### 设计决策
+
+- **注册返回 201 且不签发 token**：按规格注册接口只返回用户 DTO，客户端随后调用登录获取 access/refresh token。
+- **用户名规则**：先去首尾空白并转小写，再要求匹配 `^[a-z0-9][a-z0-9_.-]{2,31}$`（3–32 位）；登录同样归一化后查询。
+- **密码规则**：按原样校验，Unicode 字符数 ≥ 8、字节长度 ≤ 72（bcrypt 上限）且不全为空白；bcrypt `DefaultCost`；昵称可选，缺省取归一化用户名，最长 64 字符；`device_id` 缺省为 `"unspecified"`，最长 64 字符。
+- **Refresh token**：32 字节随机数，无填充 base64url 编码，数据库只存 SHA-256 十六进制；有效期 7 天（`service.RefreshTokenTTL`）；每次刷新轮换并覆盖旧哈希，旧 token 复用或已吊销会话统一返回 401（11004/11005）。`device_id` 与刷新令牌保存在 `user_sessions`，保留会话审计。
+- **Access token**：HS256，`uid`/`sid` 为十进制字符串，含 `iat`/`exp`；有效期取 `jwt.expire`（本地 24h）。每次认证都回查 `user_sessions.revoked_at`，保证登出即时生效；同一秒内签发的 access token 可能字节相同（仅秒级时间戳），测试不断言新旧 access token 必须不同。
+- **限流**：Redis 固定窗口 Lua 原子计数；中间件在限流器或 Redis 异常时放行并记录 warn，避免因限流组件故障扩大为登录不可用。路由 `SetTrustedProxies(nil)`，客户端 IP 仅取 TCP 对端地址（见下方限制）。
+- **`/readyz`**：在原进程状态基础上对 MySQL 与 Redis 做 2s 超时 `Ping`，任一失败返回 503/10004。
+- **登出与 WebSocket**：登出已吊销会话并立即使 HTTP 鉴权失败；踢下线相应 WS 连接依赖 M3/M4 的 Redis Pub/Sub `im:kick:{node_id}`，届时接入。
+
+### 剩余事项与限制
+
+- 集成测试覆盖了 MySQL 仓储与 Redis 限流器，但 Kafka、MinIO、Nginx、Docker Compose 尚未接入或验证（M4/M7）。
+- 反向代理后的真实客户端 IP：M4 接入 Nginx 时，若继续保持 `SetTrustedProxies(nil)`，按 IP 的注册/登录/刷新限流会把所有经 Nginx 的请求计为同一 IP；届时需在 Nginx 配置与服务端可信代理策略之间做明确选择并更新文档（不新增未在规格中的配置项）。
+- 登出仅完成会话吊销；结束对应 WS 连接在 M3/M4 实现前不存在可验证行为。
+- 端到端脚本 `runtime/verify_m1.py` 位于被忽略目录，仅作本地实测记录；等价断言已固化在 `internal/api/router/account_test.go` 等单元测试中。
+- 本地隔离库 `distributed_im` 中留有 e2e 创建的用户（id 1、2）；无远程仓库，不执行 push。
+
+### 提交
+
+- `d17ef48` feat: add persistence layer and auth primitives
+- `af75155` feat: implement account authentication API
+- 最新一条 `docs: record M1 progress`（本文件所在提交）
