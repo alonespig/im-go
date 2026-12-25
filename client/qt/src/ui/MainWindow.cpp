@@ -43,7 +43,24 @@ MainWindow::MainWindow(ConversationModel *conversations, QWidget *parent)
     setCentralWidget(central);
     connect(m_conversations, &QAbstractItemModel::modelReset, this, &MainWindow::updateEmptyState);
     connect(m_composer, &QTextEdit::textChanged, this, [this]() {
-        m_sendButton->setEnabled(!m_composer->toPlainText().trimmed().isEmpty());
+        m_sendButton->setEnabled(!m_selectedConversationId.isEmpty()
+                                 && !m_composer->toPlainText().trimmed().isEmpty());
+    });
+    connect(m_conversationList, &QListView::clicked, this, [this](const QModelIndex &index) {
+        m_selectedConversationId = index.data(ConversationModel::ConversationIdRole).toString();
+        const QString name = index.data(ConversationModel::PeerNameRole).toString();
+        m_chatTitle->setText(name);
+        m_composer->setEnabled(!m_selectedConversationId.isEmpty());
+        m_composer->setPlaceholderText(QStringLiteral("输入消息，发送前会先保存到本机"));
+        m_sendButton->setEnabled(!m_selectedConversationId.isEmpty()
+                                 && !m_composer->toPlainText().trimmed().isEmpty());
+    });
+    connect(m_sendButton, &QPushButton::clicked, this, [this]() {
+        const QString text = m_composer->toPlainText();
+        if (m_selectedConversationId.isEmpty() || text.trimmed().isEmpty())
+            return;
+        emit messageSendRequested(m_selectedConversationId, text);
+        m_composer->clear();
     });
     updateEmptyState();
 }
@@ -203,6 +220,12 @@ void MainWindow::setCurrentUser(const UserProfile &user)
 void MainWindow::setRealtimeStatus(const QString &status)
 {
     m_realtimeStatus->setText(status);
+}
+
+void MainWindow::setConversations(const QVector<ConversationSummary> &conversations)
+{
+    m_conversations->replace(conversations);
+    updateEmptyState();
 }
 
 void MainWindow::updateEmptyState()

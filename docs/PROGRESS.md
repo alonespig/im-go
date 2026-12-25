@@ -343,3 +343,34 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 - KRaft 单 broker 在本机 Windows 临时目录写 `quorum-state` 原子替换被占用而失败，因此 Kafka 自动联调使用同版本 kafka-go 兼容的 ZooKeeper 模式真实 broker；生产 Compose 仍使用 KRaft 3.8 配置但未实际启动。
 - Docker daemon 不可用，Compose/Nginx/Dockerfile 未实际部署；`deploy/README.md` 已明确记录，不能视为部署验收通过。
 - 双节点测试是两个 App 实例在同一测试进程内运行独立 HTTP/Kafka 消费循环，并通过真实 TCP 互相通信；尚需 M8 用两个独立操作系统进程与真实 Redis/Compose 复验。
+
+---
+
+## M5 — 会话摘要、未读、ACK 与 Qt 统一同步
+
+### 服务端完成项与实测
+
+- `ConversationRepository.ListAccessible` 返回当前用户所有有效成员关系，批量装配会话、单聊对端、最后消息，并按 `max(joined_seq,last_read_seq)` 与 `sender_id != 自己` 计算未读；`GET /api/v1/conversations` 输出完整摘要。
+- `MessageService.Ack` 在事务内锁定会话并单调推进 `last_delivered_seq`/`last_read_seq`；较小乱序 ACK 不回退，read 自动保证 delivered 不小于 read，超过 `next_seq-1` 拒绝。
+- WebSocket 新增 `message.delivered`、`message.read`，并通过 Redis Pub/Sub 向所有当前在线成员发 `receipt.changed`；离线成员跳过后从会话摘要恢复。
+- 实际执行 MySQL 隔离测试 `go test -v -count=1 ./internal/repository`：8 个集成测试全部通过；新增 `TestConversationSummaryUnreadAndMonotonicAckCursors` 验证 3 条未读、最后消息、delivered 不清未读、read=1 后未读 2、read=3 后未读 0、乱序 ACK 不回退及发件人未读为 0。
+- 服务层单测 `TestMessageAckCursorsAreMonotonicAndBounded` 与 WebSocket 测试中的 delivered→receipt.changed 路径通过。
+
+### Qt 完成项
+
+- 新增 `SyncManager`：统一入口接收登录、重连后 auth.ready、实时 seq 缺口与 30 秒周期摘要对账。
+- 发现请求 in-flight 时只置 dirty 并合并；会话同步最多 3 个并发，同一会话 in-flight 再次触发只标 dirty；所有异步响应比较账号 generation，登出/切换账号后旧回调被丢弃。
+- 摘要保存 `joined_seq/last_seq/read_seq/unread`；历史从本地连续游标按 100 条向前分页，`saveIncomingMessage(..., countAsUnread=false)` 不以历史重复累计未读。
+- Qt 实现已在 `LocalStore` 事务内基于规范十进制 seq 查找 `cursor+1`，只推进真正连续区间；有缺口不越级 ACK，全部落盘后发送 `message.delivered`。
+- 主窗接入真实会话摘要和会话选择/发送信号；消息气泡、失败重试与历史列表视觉仍在后续 UI 工作。
+
+### 验证限制
+
+- 再次执行 CMake Configure 仍在 `find_package(Qt6 REQUIRED ...)` 失败；SyncManager、会话列表接入和 ACK 源码没有编译、ctest 或 GUI 实测，不标记客户端 M5 已验收。
+- 服务端真实 Redis 进程依然不可用，回执跨节点只由 Router/Redis 兼容测试覆盖路径；M8 需在真实 Redis/Compose 做 ACK 跨节点端到端复验。
+
+### 提交前回归
+
+- `gofmt -l .` 无输出；`go test -count=1` 覆盖 app、repository、service、全部 API 包、im、Redis、worker、Kafka 封装，全部通过；`go vet ./...` 与 `go build -o bin/goim.exe .` 通过。
+- 接入 M5 后再次启动真实 Kafka 3.5.0（ZooKeeper 模式）+ 隔离 MySQL + Redis 兼容测试服务，`TestTwoNodesExchangeMessageThroughOutboxKafkaAndRedis` 通过（1.51s），确认摘要/ACK 改动未破坏 Outbox→Kafka→路由→跨节点 push。
+- Kafka 自动测试改为每次使用独立 Topic 与消费组，避免上次已清理测试消息的历史 offset 阻塞新消费组；生产默认 Topic 仍为 `im.message.created`。

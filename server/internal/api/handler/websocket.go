@@ -94,6 +94,11 @@ type messageSendPayload struct {
 	Content        model.JSON `json:"content"`
 }
 
+type messageAckPayload struct {
+	ConversationID string `json:"conversation_id"`
+	ThroughSeq     string `json:"through_seq"`
+}
+
 // Handle 校验 Bearer JWT 后升级 WebSocket；认证失败仍返回统一 HTTP JSON 错误。
 func (h *WebSocketHandler) Handle(c *gin.Context) {
 	token, ok := middleware.BearerToken(c.GetHeader("Authorization"))
@@ -169,8 +174,61 @@ func (h *WebSocketHandler) readLoop(conn *websocket.Conn, client *im.Client, use
 		switch envelope.Type {
 		case "message.send":
 			h.handleMessageSend(client, userID, envelope)
+		case "message.delivered":
+			h.handleMessageAck(client, userID, envelope, false)
+		case "message.read":
+			h.handleMessageAck(client, userID, envelope, true)
 		default:
 			h.writeProtocolError(client, envelope.RequestID, errcode.ErrInvalidParams)
+		}
+	}
+}
+
+func (h *WebSocketHandler) handleMessageAck(client *im.Client, userID uint64, envelope clientEnvelope, read bool) {
+	var payload messageAckPayload
+	if err := json.Unmarshal(envelope.Data, &payload); err != nil {
+		h.writeProtocolError(client, envelope.RequestID, errcode.ErrInvalidParams.Wrap(err))
+		return
+	}
+	conversationID, err := strconv.ParseUint(payload.ConversationID, 10, 64)
+	if err != nil || conversationID == 0 {
+		h.writeProtocolError(client, envelope.RequestID, errcode.ErrInvalidParams)
+		return
+	}
+	throughSeq, err := strconv.ParseInt(payload.ThroughSeq, 10, 64)
+	if err != nil || throughSeq < 0 {
+		h.writeProtocolError(client, envelope.RequestID, errcode.ErrInvalidParams)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	result, err := h.messages.Ack(ctx, userID, conversationID, throughSeq, read)
+	if err != nil {
+		h.writeProtocolError(client, envelope.RequestID, err)
+		return
+	}
+	notification := redisstore.Notification{
+		Type: "receipt.changed", ConversationID: payload.ConversationID,
+		ActorID:      strconv.FormatUint(result.ActorID, 10),
+		DeliveredSeq: strconv.FormatInt(result.DeliveredSeq, 10),
+		ReadSeq:      strconv.FormatInt(result.ReadSeq, 10),
+	}
+	if h.router != nil {
+		if err := h.router.PublishReceipt(ctx, result.RecipientIDs, notification); err != nil {
+			logger.L().Warn("publish receipt notification failed",
+				zap.Uint64("conversation_id", result.ConversationID),
+				zap.Error(err),
+			)
+		}
+	} else {
+		receipt := map[string]any{
+			"conversation_id": payload.ConversationID,
+			"user_id":         notification.ActorID,
+			"delivered_seq":   notification.DeliveredSeq,
+			"read_seq":        notification.ReadSeq,
+		}
+		for _, recipientID := range result.RecipientIDs {
+			h.hub.SendJSON(recipientID, serverEnvelope{Version: im.ProtocolVersion, Type: "receipt.changed", Data: receipt})
 		}
 	}
 }
@@ -245,6 +303,22 @@ func (h *WebSocketHandler) handleMessageSend(client *im.Client, userID uint64, e
 
 // EncodeNotification 在目标节点按通知中的 message_id 读取权威消息，并重新校验成员可见边界后构造推送帧。
 func (h *WebSocketHandler) EncodeNotification(ctx context.Context, notification redisstore.Notification) []byte {
+	if notification.Type == "receipt.changed" {
+		payload, err := json.Marshal(serverEnvelope{
+			Version: im.ProtocolVersion,
+			Type:    "receipt.changed",
+			Data: map[string]any{
+				"conversation_id": notification.ConversationID,
+				"user_id":         notification.ActorID,
+				"delivered_seq":   notification.DeliveredSeq,
+				"read_seq":        notification.ReadSeq,
+			},
+		})
+		if err != nil {
+			return nil
+		}
+		return payload
+	}
 	userID, userErr := strconv.ParseUint(notification.UserID, 10, 64)
 	messageID, messageErr := strconv.ParseUint(notification.MessageID, 10, 64)
 	if userErr != nil || messageErr != nil || userID == 0 || messageID == 0 {

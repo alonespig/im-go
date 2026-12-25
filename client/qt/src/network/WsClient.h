@@ -17,6 +17,8 @@ public:
     void disconnectFromServer();
     bool isReady() const;
     void sendText(const QString &conversationId, const QString &clientMsgId, const QString &text);
+    void sendDelivered(const QString &conversationId, const QString &throughSeq);
+    void sendRead(const QString &conversationId, const QString &throughSeq);
 
 signals:
     void ready(const QString &nodeId, const QString &connId);
@@ -30,6 +32,7 @@ private:
     void openSocket();
     void handleText(const QString &payload);
     void scheduleReconnect();
+    void sendAck(const QString &type, const QString &conversationId, const QString &throughSeq);
 
     QUrl m_endpoint;
     QWebSocket m_socket;

@@ -13,6 +13,9 @@
 - WebSocket（M3）：带 Bearer Header 握手，处理 `auth.ready`、`message.send`、`message.accepted`、`message.push` 与 `error`；断线按 1/2/4/8/16/30 秒上限加随机抖动重连。
 - 本地消息（M3）：发送前在单个 SQLite 事务写入 `local_messages(pending)` 与 `pending_send`，收到 accepted 后绑定权威 ID/seq 并移除待发；收到的推送按 `message_id` 与 `(sender_id, client_msg_id)` 去重，只有 SQLite 提交后才在事务内推进连续 `sync_cursor`。
 - `ChatController` 只在本地持久化成功后发送；服务端拒绝时标记失败，可重试标志随信号交给后续 UI/重发逻辑。
+- `SyncManager`（M5）：统一处理登录、WebSocket 重连、实时 seq 缺口与 30 秒周期对账四个触发；全局最多并行同步 3 个会话，同一会话 in-flight 时只置 dirty，不重复发请求；每次异步回调校验账号代次，退出或切换账号后的旧响应不会写入新缓存。
+- 同步先拉全量会话摘要并保存权威未读/游标，再从本地 `last_contiguous_seq` 按 100 条分页补拉；历史不重复增加未读，每条消息提交 SQLite 后才在事务内推进连续游标，完成后发送 `message.delivered`。
+- 会话摘要接入会话列表；选择真实会话后可编辑并发送消息。消息气泡、失败重试按钮和完整历史渲染仍待 Qt 6 环境与后续 UI 提交。
 
 ## 构建
 
@@ -33,4 +36,4 @@ ctest --test-dir client/qt/build --output-on-failure
 
 ## 当前验证限制
 
-本机只有 Qt 5.14.2，没有 `Qt6Config.cmake` 或 Qt 6 工具链。实际执行 CMake Configure 在选择 MinGW 编译器后明确失败于 `find_package(Qt6 REQUIRED ...)`；M3 新增代码也尚未完成编译、ctest 或真实界面交互验收，不能标记为已验证。安装 Qt 6 后应按上述命令重建并检查登录、注册、主窗、WebSocket、SQLite 游标和最小尺寸。
+本机只有 Qt 5.14.2，没有 `Qt6Config.cmake` 或 Qt 6 工具链。实际执行 CMake Configure 在选择 MinGW 编译器后明确失败于 `find_package(Qt6 REQUIRED ...)`；M5 新增代码也尚未完成编译、ctest 或真实界面交互验收，不能标记为已验证。安装 Qt 6 后应按上述命令重建并检查登录、注册、主窗、WebSocket、SQLite 游标、四触发同步和最小尺寸。

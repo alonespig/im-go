@@ -245,6 +245,29 @@ func (r *Router) KickSession(ctx context.Context, userID, sessionID uint64) erro
 	return r.store.PublishKick(ctx, route.NodeID, redisstore.Kick{UserID: userKey, ConnID: route.ConnID})
 }
 
+// PublishReceipt 按当前 Redis route 向在线会话成员发布回执变化，离线成员跳过后由同步摘要恢复。
+func (r *Router) PublishReceipt(ctx context.Context, recipients []uint64, notification redisstore.Notification) error {
+	var errs []error
+	for _, userID := range recipients {
+		userKey := strconv.FormatUint(userID, 10)
+		route, err := r.store.GetRoute(ctx, userKey)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if route == nil {
+			continue
+		}
+		target := notification
+		target.UserID = userKey
+		target.ConnID = route.ConnID
+		if err := r.store.PublishNotification(ctx, route.NodeID, target); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // RunClientHeartbeat 每 30 秒续租当前路由；路由被新 conn_id 替换时主动关闭旧连接。
 func (r *Router) RunClientHeartbeat(ctx context.Context, userID uint64, client *Client) {
 	ticker := time.NewTicker(routeRenewInterval)

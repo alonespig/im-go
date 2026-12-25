@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QNetworkRequest>
 #include <QRandomGenerator>
+#include <QUuid>
 
 namespace {
 constexpr int kMaxReconnectDelayMs = 30000;
@@ -88,6 +89,29 @@ void WsClient::sendText(const QString &conversationId, const QString &clientMsgI
         {QStringLiteral("content"), QJsonObject{{QStringLiteral("text"), text}}},
     };
     const QJsonObject envelope = buildEnvelope(QStringLiteral("message.send"), clientMsgId, payload);
+    m_socket.sendTextMessage(QString::fromUtf8(QJsonDocument(envelope).toJson(QJsonDocument::Compact)));
+}
+
+void WsClient::sendDelivered(const QString &conversationId, const QString &throughSeq)
+{
+    sendAck(QStringLiteral("message.delivered"), conversationId, throughSeq);
+}
+
+void WsClient::sendRead(const QString &conversationId, const QString &throughSeq)
+{
+    sendAck(QStringLiteral("message.read"), conversationId, throughSeq);
+}
+
+void WsClient::sendAck(const QString &type, const QString &conversationId, const QString &throughSeq)
+{
+    if (!m_ready)
+        return;
+    const QJsonObject payload{
+        {QStringLiteral("conversation_id"), conversationId},
+        {QStringLiteral("through_seq"), throughSeq},
+    };
+    const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QJsonObject envelope = buildEnvelope(type, requestId, payload);
     m_socket.sendTextMessage(QString::fromUtf8(QJsonDocument(envelope).toJson(QJsonDocument::Compact)));
 }
 

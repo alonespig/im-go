@@ -22,11 +22,15 @@ type Route struct {
 
 // Notification 是发给目标节点的轻量实时通知，不携带消息正文。
 type Notification struct {
+	Type           string `json:"type,omitempty"`
 	MessageID      string `json:"message_id"`
 	ConversationID string `json:"conversation_id"`
 	Seq            string `json:"seq"`
 	UserID         string `json:"user_id"`
 	ConnID         string `json:"conn_id"`
+	ActorID        string `json:"actor_id,omitempty"`
+	DeliveredSeq   string `json:"delivered_seq,omitempty"`
+	ReadSeq        string `json:"read_seq,omitempty"`
 }
 
 // Kick 指定目标节点关闭某个旧连接。

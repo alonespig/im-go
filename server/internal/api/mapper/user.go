@@ -105,6 +105,33 @@ func ToDirectConversationResponse(result *service.DirectConversation) dto.Conver
 	return response
 }
 
+// ToConversationSummaryResponse 转换当前用户会话摘要，包含最后一条消息与未读数。
+func ToConversationSummaryResponse(summary repository.ConversationSummary) dto.ConversationResponse {
+	if summary.Conversation == nil || summary.Member == nil {
+		return dto.ConversationResponse{}
+	}
+	response := ToDirectConversationResponse(&service.DirectConversation{
+		Conversation: summary.Conversation,
+		Member:       summary.Member,
+		Peer:         summary.Peer,
+	})
+	response.UnreadCount = strconv.FormatInt(summary.UnreadCount, 10)
+	if summary.LastMessage != nil {
+		message := ToMessageResponse(*summary.LastMessage)
+		response.LastMessage = &message
+	}
+	return response
+}
+
+// ToConversationSummaryResponses 批量转换会话摘要并保证空数组编码为 []。
+func ToConversationSummaryResponses(summaries []repository.ConversationSummary) []dto.ConversationResponse {
+	responses := make([]dto.ConversationResponse, 0, len(summaries))
+	for _, summary := range summaries {
+		responses = append(responses, ToConversationSummaryResponse(summary))
+	}
+	return responses
+}
+
 // ToUserResponse converts a user model to its public DTO.
 func ToUserResponse(user model.User) dto.UserResponse {
 	return dto.UserResponse{

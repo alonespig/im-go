@@ -23,6 +23,7 @@ import (
 
 	"goim/internal/app"
 	"goim/pkg/config"
+	"goim/pkg/logger"
 )
 
 type apiResult struct {
@@ -32,6 +33,9 @@ type apiResult struct {
 }
 
 func TestTwoNodesExchangeMessageThroughOutboxKafkaAndRedis(t *testing.T) {
+	if err := logger.Init("info", "console", "integration"); err == nil {
+		defer func() { _ = logger.Sync() }()
+	}
 	mysqlDSN := strings.TrimSpace(os.Getenv("GOIM_TEST_MYSQL_DSN"))
 	kafkaBrokers := strings.TrimSpace(os.Getenv("GOIM_TEST_KAFKA_BROKERS"))
 	if mysqlDSN == "" || kafkaBrokers == "" {
@@ -67,7 +71,9 @@ func TestTwoNodesExchangeMessageThroughOutboxKafkaAndRedis(t *testing.T) {
 		t.Fatalf("parse mysql addr: %v", err)
 	}
 	mysqlPort, _ := strconv.Atoi(portText)
-	groupID := fmt.Sprintf("im-dispatch-test-%d", time.Now().UnixNano())
+	runID := time.Now().UnixNano()
+	groupID := fmt.Sprintf("im-dispatch-test-%d", runID)
+	topic := fmt.Sprintf("im.message.created.test-%d", runID)
 	makeConfig := func(nodeID string, port int) *config.Config {
 		return &config.Config{
 			Server: config.ServerConfig{Port: port, Mode: "test", NodeID: nodeID},
@@ -77,7 +83,7 @@ func TestTwoNodesExchangeMessageThroughOutboxKafkaAndRedis(t *testing.T) {
 			},
 			Redis: config.RedisConfig{Addr: redisServer.Addr()},
 			Kafka: config.KafkaConfig{
-				Brokers: strings.Split(kafkaBrokers, ","), Topic: "im.message.created", GroupID: groupID,
+				Brokers: strings.Split(kafkaBrokers, ","), Topic: topic, GroupID: groupID,
 			},
 			Minio: config.MinioConfig{
 				Endpoint: "127.0.0.1:9000", AccessKey: "test-only", SecretKey: "test-only", Bucket: "im-files",
@@ -316,7 +322,8 @@ func dialWS(t *testing.T, base, token string) *websocket.Conn {
 
 func readWSFrame(t *testing.T, conn *websocket.Conn) map[string]any {
 	t.Helper()
-	_ = conn.SetReadDeadline(time.Now().Add(12 * time.Second))
+	// 两个消费实例加入同一 group 与首次自动建 Topic 可能经历一次 rebalance，留出 30 秒等待窗口。
+	_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 	var frame map[string]any
 	if err := conn.ReadJSON(&frame); err != nil {
 		t.Fatalf("读取 WebSocket 帧失败: %v", err)

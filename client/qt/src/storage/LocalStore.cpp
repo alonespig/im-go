@@ -158,7 +158,7 @@ bool LocalStore::savePendingMessage(const ChatMessage &message, QString *error)
     return true;
 }
 
-bool LocalStore::saveIncomingMessage(const ChatMessage &message, QString *error)
+bool LocalStore::saveIncomingMessage(const ChatMessage &message, QString *error, bool countAsUnread)
 {
     if (!isOpen() || !parseDecimalId(message.conversationId) || !parseDecimalId(message.id)) {
         if (error)
@@ -225,7 +225,7 @@ bool LocalStore::saveIncomingMessage(const ChatMessage &message, QString *error)
             "UPDATE local_conversations SET last_seq = ?, "
             "unread_count = unread_count + CASE WHEN ? = 1 THEN 1 ELSE 0 END WHERE conv_id = ?"));
         conversation.addBindValue(message.seq);
-        conversation.addBindValue(!existed && message.senderId != m_currentUserId ? 1 : 0);
+        conversation.addBindValue(countAsUnread && !existed && message.senderId != m_currentUserId ? 1 : 0);
         conversation.addBindValue(message.conversationId);
         ok = conversation.exec();
         if (!ok && error)
@@ -328,6 +328,57 @@ bool LocalStore::markMessageFailed(const QString &clientMsgId, QString *error)
         return false;
     }
     return true;
+}
+
+bool LocalStore::saveConversationSummary(const ConversationSummary &summary, QString *error)
+{
+    if (!isOpen() || !parseDecimalId(summary.id)) {
+        if (error)
+            *error = QStringLiteral("本地缓存尚未打开或会话 ID 无效");
+        return false;
+    }
+    QSqlDatabase database = QSqlDatabase::database(m_connectionName, false);
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral(
+        "INSERT INTO local_conversations(conv_id, name, type, joined_seq, last_seq, read_seq, unread_count, last_message_at) "
+        "VALUES(?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(conv_id) DO UPDATE SET name = excluded.name, type = excluded.type, "
+        "joined_seq = excluded.joined_seq, last_seq = MAX(CAST(local_conversations.last_seq AS INTEGER), CAST(excluded.last_seq AS INTEGER)), "
+        "read_seq = excluded.read_seq, unread_count = excluded.unread_count, last_message_at = excluded.last_message_at"));
+    query.addBindValue(summary.id);
+    query.addBindValue(summary.peerName);
+    query.addBindValue(summary.type);
+    query.addBindValue(QString::number(summary.joinedSeq));
+    query.addBindValue(QString::number(summary.lastSeq));
+    query.addBindValue(QString::number(summary.lastReadSeq));
+    query.addBindValue(static_cast<qlonglong>(summary.unreadCount));
+    query.addBindValue(summary.lastMessageAt.isValid() ? summary.lastMessageAt.toUTC().toString(Qt::ISODateWithMs) : QVariant());
+    if (!query.exec()) {
+        if (error)
+            *error = query.lastError().text();
+        return false;
+    }
+    if (!database.transaction())
+        return false;
+    const bool advanced = advanceCursor(database, summary.id, error);
+    if (!advanced || !database.commit()) {
+        database.rollback();
+        return false;
+    }
+    return true;
+}
+
+QString LocalStore::lastContiguousSeq(const QString &conversationId, const QString &joinedSeq) const
+{
+    if (!isOpen())
+        return joinedSeq;
+    QSqlDatabase database = QSqlDatabase::database(m_connectionName, false);
+    QSqlQuery query(database);
+    query.prepare(QStringLiteral("SELECT last_contiguous_seq FROM sync_cursor WHERE conv_id = ?"));
+    query.addBindValue(conversationId);
+    if (query.exec() && query.next())
+        return query.value(0).toString();
+    return joinedSeq;
 }
 
 bool LocalStore::advanceCursor(QSqlDatabase &database, const QString &conversationId, QString *error)

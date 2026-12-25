@@ -117,6 +117,12 @@ func (s *wsConversationStore) FindDirectPeerID(_ context.Context, _, userID uint
 	}
 	return 10, nil
 }
+func (s *wsConversationStore) ListAccessible(context.Context, uint64) ([]repository.ConversationSummary, error) {
+	return nil, nil
+}
+func (s *wsConversationStore) UpdateCursors(context.Context, uint64, uint64, int64, int64, time.Time) error {
+	return nil
+}
 
 type wsFriendStore struct{}
 
@@ -255,6 +261,22 @@ func TestWebSocketSendAuthReadyAcceptedAndLocalPush(t *testing.T) {
 	protocolError := readTestFrame(t, alice)
 	if protocolError["type"] != "error" || protocolError["request_id"] != "r3" {
 		t.Fatalf("无效消息应返回关联 error: %v", protocolError)
+	}
+
+	if err := alice.WriteJSON(map[string]any{
+		"v": 1, "type": "message.delivered", "request_id": "ack1",
+		"data": map[string]any{"conversation_id": "1", "through_seq": "1"},
+	}); err != nil {
+		t.Fatalf("发送 delivered ACK 失败: %v", err)
+	}
+	aliceReceipt := readTestFrame(t, alice)
+	bobReceipt := readTestFrame(t, bob)
+	if aliceReceipt["type"] != "receipt.changed" || bobReceipt["type"] != "receipt.changed" {
+		t.Fatalf("ACK 后成员未收到 receipt.changed: alice=%v bob=%v", aliceReceipt, bobReceipt)
+	}
+	receiptData := bobReceipt["data"].(map[string]any)
+	if receiptData["delivered_seq"] != "1" || receiptData["read_seq"] != "0" || receiptData["user_id"] != "10" {
+		t.Fatalf("receipt.changed 数据不正确: %v", receiptData)
 	}
 }
 

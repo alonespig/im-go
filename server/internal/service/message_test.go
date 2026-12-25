@@ -214,3 +214,45 @@ func TestMessageHistoryPagination(t *testing.T) {
 		t.Fatalf("向前历史分页不正确: %+v", older)
 	}
 }
+
+func TestMessageAckCursorsAreMonotonicAndBounded(t *testing.T) {
+	svc, _, _, _, sender, peer := newMessageFixture()
+	ctx := context.Background()
+	for _, id := range []string{
+		"550e8400-e29b-41d4-a716-446655440020",
+		"550e8400-e29b-41d4-a716-446655440021",
+		"550e8400-e29b-41d4-a716-446655440022",
+	} {
+		if _, err := svc.Send(ctx, sender, MessageSendInput{
+			ClientMsgID: id, ConversationID: 1, MsgType: model.MessageTypeText,
+			Content: model.JSON(`{"text":"ack"}`),
+		}); err != nil {
+			t.Fatalf("prepare message: %v", err)
+		}
+	}
+	delivered, err := svc.Ack(ctx, peer, 1, 2, false)
+	if err != nil {
+		t.Fatalf("delivered ack: %v", err)
+	}
+	if delivered.DeliveredSeq != 2 || delivered.ReadSeq != 0 {
+		t.Fatalf("送达游标推进不正确: %+v", delivered)
+	}
+	readOne, err := svc.Ack(ctx, peer, 1, 1, true)
+	if err != nil || readOne.ReadSeq != 1 || readOne.DeliveredSeq != 2 {
+		t.Fatalf("已读游标推进不正确: %+v err=%v", readOne, err)
+	}
+	readAll, err := svc.Ack(ctx, peer, 1, 3, true)
+	if err != nil || readAll.ReadSeq != 3 || readAll.DeliveredSeq != 3 {
+		t.Fatalf("已读应同步满足 delivered>=read: %+v err=%v", readAll, err)
+	}
+	stale, err := svc.Ack(ctx, peer, 1, 1, false)
+	if err != nil || stale.DeliveredSeq != 3 || stale.ReadSeq != 3 {
+		t.Fatalf("乱序 ACK 不得降低游标: %+v err=%v", stale, err)
+	}
+	if _, err := svc.Ack(ctx, peer, 1, 4, false); !errors.Is(err, errcode.ErrInvalidParams) {
+		t.Fatalf("超过可见 seq 的 ACK 应被拒绝，实际=%v", err)
+	}
+	if _, err := svc.Ack(ctx, 99, 1, 1, false); !errors.Is(err, errcode.ErrNotConversationMember) {
+		t.Fatalf("非成员 ACK 应被拒绝，实际=%v", err)
+	}
+}

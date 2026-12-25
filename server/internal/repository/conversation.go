@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"gorm.io/gorm"
@@ -25,6 +26,17 @@ type ConversationRepository interface {
 	AdvanceConversation(ctx context.Context, id uint64, nextSeq int64, messageID uint64, at time.Time) error
 	ListCurrentMemberIDs(ctx context.Context, conversationID uint64) ([]uint64, error)
 	FindDirectPeerID(ctx context.Context, conversationID, userID uint64) (uint64, error)
+	ListAccessible(ctx context.Context, userID uint64) ([]ConversationSummary, error)
+	UpdateCursors(ctx context.Context, conversationID, userID uint64, deliveredSeq, readSeq int64, updatedAt time.Time) error
+}
+
+// ConversationSummary 是当前用户视角的会话摘要，包含成员游标、单聊对端、最后消息与未读数。
+type ConversationSummary struct {
+	Conversation *model.Conversation
+	Member       *model.ConversationMember
+	Peer         *model.User
+	LastMessage  *model.Message
+	UnreadCount  int64
 }
 
 type conversationRepository struct {
@@ -163,4 +175,129 @@ func (r *conversationRepository) FindDirectPeerID(ctx context.Context, conversat
 		return low, nil
 	}
 	return 0, ErrNotFound
+}
+
+func (r *conversationRepository) ListAccessible(ctx context.Context, userID uint64) ([]ConversationSummary, error) {
+	db := databaseFor(ctx, r.db)
+	var members []model.ConversationMember
+	if err := db.Where("user_id = ? AND left_seq IS NULL", userID).Find(&members).Error; err != nil {
+		return nil, fmt.Errorf("list accessible memberships: %w", err)
+	}
+	if len(members) == 0 {
+		return []ConversationSummary{}, nil
+	}
+	conversationIDs := make([]uint64, 0, len(members))
+	for _, member := range members {
+		conversationIDs = append(conversationIDs, member.ConversationID)
+	}
+	var conversations []model.Conversation
+	if err := db.Where("id IN ?", conversationIDs).Find(&conversations).Error; err != nil {
+		return nil, fmt.Errorf("list accessible conversations: %w", err)
+	}
+	conversationByID := make(map[uint64]model.Conversation, len(conversations))
+	messageIDs := make([]uint64, 0, len(conversations))
+	for _, conversation := range conversations {
+		conversationByID[conversation.ID] = conversation
+		if conversation.LastMessageID != nil {
+			messageIDs = append(messageIDs, *conversation.LastMessageID)
+		}
+	}
+	messageByID := make(map[uint64]model.Message, len(messageIDs))
+	if len(messageIDs) > 0 {
+		var messages []model.Message
+		if err := db.Where("id IN ?", messageIDs).Find(&messages).Error; err != nil {
+			return nil, fmt.Errorf("load last messages: %w", err)
+		}
+		for _, message := range messages {
+			messageByID[message.ID] = message
+		}
+	}
+
+	var pairs []model.DirectPair
+	if err := db.Where("conversation_id IN ?", conversationIDs).Find(&pairs).Error; err != nil {
+		return nil, fmt.Errorf("load direct peers: %w", err)
+	}
+	peerByConversation := make(map[uint64]uint64, len(pairs))
+	peerIDs := make([]uint64, 0, len(pairs))
+	for _, pair := range pairs {
+		peerID := pair.UserHighID
+		if pair.UserHighID == userID {
+			peerID = pair.UserLowID
+		}
+		peerByConversation[pair.ConversationID] = peerID
+		peerIDs = append(peerIDs, peerID)
+	}
+	userByID := make(map[uint64]model.User, len(peerIDs))
+	if len(peerIDs) > 0 {
+		var peers []model.User
+		if err := db.Where("id IN ?", peerIDs).Find(&peers).Error; err != nil {
+			return nil, fmt.Errorf("load direct peer users: %w", err)
+		}
+		for _, peer := range peers {
+			userByID[peer.ID] = peer
+		}
+	}
+
+	summaries := make([]ConversationSummary, 0, len(members))
+	for _, member := range members {
+		conversation, ok := conversationByID[member.ConversationID]
+		if !ok {
+			continue
+		}
+		summary := ConversationSummary{Member: &member}
+		conversationCopy := conversation
+		summary.Conversation = &conversationCopy
+		if messageID := conversation.LastMessageID; messageID != nil {
+			if message, exists := messageByID[*messageID]; exists {
+				summary.LastMessage = &message
+			}
+		}
+		if peerID, exists := peerByConversation[member.ConversationID]; exists {
+			if peer, found := userByID[peerID]; found {
+				summary.Peer = &peer
+			}
+		}
+		floor := member.JoinedSeq
+		if member.LastReadSeq > floor {
+			floor = member.LastReadSeq
+		}
+		if err := db.Model(&model.Message{}).
+			Where("conversation_id = ? AND seq > ? AND sender_id <> ?", member.ConversationID, floor, userID).
+			Count(&summary.UnreadCount).Error; err != nil {
+			return nil, fmt.Errorf("count conversation unread: %w", err)
+		}
+		summaries = append(summaries, summary)
+	}
+	sort.SliceStable(summaries, func(i, j int) bool {
+		left := summaries[i].Conversation.UpdatedAt
+		right := summaries[j].Conversation.UpdatedAt
+		if summaries[i].Conversation.LastMessageAt != nil {
+			left = *summaries[i].Conversation.LastMessageAt
+		}
+		if summaries[j].Conversation.LastMessageAt != nil {
+			right = *summaries[j].Conversation.LastMessageAt
+		}
+		if left.Equal(right) {
+			return summaries[i].Conversation.ID > summaries[j].Conversation.ID
+		}
+		return left.After(right)
+	})
+	return summaries, nil
+}
+
+func (r *conversationRepository) UpdateCursors(ctx context.Context, conversationID, userID uint64, deliveredSeq, readSeq int64, updatedAt time.Time) error {
+	result := databaseFor(ctx, r.db).Model(&model.ConversationMember{}).
+		Where("conversation_id = ? AND user_id = ? AND left_seq IS NULL", conversationID, userID).
+		Updates(map[string]any{
+			"last_delivered_seq": deliveredSeq,
+			"last_read_seq":      readSeq,
+			"updated_at":         updatedAt.UTC(),
+		})
+	if result.Error != nil {
+		return fmt.Errorf("update conversation cursors: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return ErrNotFound
+	}
+	return nil
 }

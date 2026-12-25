@@ -118,6 +118,23 @@ func (r *fakeConversationRepository) FindDirectPeerID(_ context.Context, convers
 	return 0, repository.ErrNotFound
 }
 
+func (r *fakeConversationRepository) ListAccessible(context.Context, uint64) ([]repository.ConversationSummary, error) {
+	return []repository.ConversationSummary{}, nil
+}
+
+func (r *fakeConversationRepository) UpdateCursors(_ context.Context, conversationID, userID uint64, deliveredSeq, readSeq int64, updatedAt time.Time) error {
+	key := [2]uint64{conversationID, userID}
+	member, ok := r.members[key]
+	if !ok || !member.IsCurrent() {
+		return repository.ErrNotFound
+	}
+	member.LastDeliveredSeq = deliveredSeq
+	member.LastReadSeq = readSeq
+	member.UpdatedAt = updatedAt
+	r.members[key] = member
+	return nil
+}
+
 func TestCreateDirectConversationIsUniqueAndInitializesBothMembers(t *testing.T) {
 	users := newFakeUserStore()
 	alice := users.seed(model.User{Username: "alice", Status: model.UserStatusActive})

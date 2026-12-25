@@ -1,4 +1,4 @@
-# GoIM HTTP 与 WebSocket API（M4 后端）
+# GoIM HTTP 与 WebSocket API（M5 后端）
 
 前缀统一为 `/api/v1`，JSON 使用 UTF-8 与 snake_case。除注册、登录、刷新及健康检查外，均需 `Authorization: Bearer <access_token>`。数据库 ID、会话序号与未读数在 JSON 中使用十进制字符串。
 
@@ -113,6 +113,8 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 }
 ```
 
+`GET /conversations` 返回当前用户所有 `left_seq IS NULL` 会话，按最近消息时间倒序。每个元素含 `joined_seq`、`last_seq`（服务端 `next_seq - 1`）、`last_read_seq`、`unread_count`、`peer`、`last_message` 与 `last_message_at`。未读数定义：`seq > max(joined_seq, last_read_seq)` 且 `sender_id != 当前用户`。列表是全量摘要，Qt 周期对账需处理所有会话，不把单个分页误当完整集合。
+
 ## 消息历史与增量补拉
 
 `GET /conversations/{id}/messages?after_seq=&before_seq=&limit=50`
@@ -206,6 +208,37 @@ M3 当前只接受 `msg_type=text`，正文对象只允许 `text` 字段且 UTF-
 
 `message.send` 使用规范小写 UUID，去重键为 `(sender_id, client_msg_id)`。相同 UUID、同会话、同类型、同正文重试返回原 `message_id/seq`；任一字段不同返回 `15001`。同一用户发送限流初值为 20 条/秒。服务端约每 30 秒发送 Ping 控制帧，65 秒未收到 Pong 读超时；单连接写队列有界，慢连接被关闭后由客户端重连和服务端补拉恢复。
 
+### 送达、已读与游标
+
+客户端在 SQLite 已提交连续消息后发送：
+
+```json
+{"v":1,"type":"message.delivered","request_id":"ack-1","data":{"conversation_id":"7","through_seq":"2"}}
+```
+
+用户实际阅读并持久化后发送：
+
+```json
+{"v":1,"type":"message.read","request_id":"ack-2","data":{"conversation_id":"7","through_seq":"2"}}
+```
+
+服务端锁定会话行并单调推进 `last_delivered_seq`/`last_read_seq`，保持 `joined_seq <= last_read_seq <= last_delivered_seq <= next_seq-1`。乱序较小 ACK 不降低游标；`through_seq` 超过当前可见上界返回参数错误；`read` 会同时确保 delivered 不小于 read。当前成员收到：
+
+```json
+{
+  "v": 1,
+  "type": "receipt.changed",
+  "data": {
+    "conversation_id": "7",
+    "user_id": "2",
+    "delivered_seq": "2",
+    "read_seq": "2"
+  }
+}
+```
+
+回执通知走 Redis Pub/Sub，离线成员跳过并在下次 `GET /conversations` 获取服务端聚合状态。服务端游标不是新设备本地 SQLite 连续游标的替代品；Qt 必须先从消息接口补齐并提交本地数据。
+
 Redis 键与频道：`im:route:{uid}`（90s TTL，心跳比较 `conn_id` 后 30s 续租）、`im:node:{node_id}`（90s TTL，`SET NX` 防止同名活跃实例覆盖）、`im:notify:{node_id}`、`im:kick:{node_id}`。新连接替换跨节点旧路由时向旧节点发布 kick；旧连接心跳或退出均用 Lua 比较 `conn_id`，不能删除或续租新路由。登出吊销 session 后仅踢除 `session_id` 匹配的当前实时连接。
 
 Outbox 使用 `SELECT ... FOR UPDATE SKIP LOCKED`（READ COMMITTED）领取，租约 30 秒；发布 attempts=1 起，失败后按 1/2/4/8/16/32/60 秒上限加 0–25% 抖动重试，第 11 次失败保留为 `failed(3)`，发布成功必须同时匹配 `claim_token` 才写 `published(2)`。Kafka 消费者使用同一 group，`FetchMessage` 后仅在数据库查询、Redis 路由与 Pub/Sub 通知成功时手动提交 offset；离线用户没有 route 时直接跳过并由后续同步恢复。
@@ -222,4 +255,4 @@ Outbox 使用 `SELECT ... FOR UPDATE SKIP LOCKED`（READ COMMITTED）领取，�
 | 13007 | 409 | 好友申请已被处理 |
 | 14004 | 403 | 非好友不能创建单聊 |
 
-送达、已读 ACK、离线恢复与 Qt 周期对账在 M5 继续实现。
+群组、联系人完善与文件附件在 M6/M7 继续实现。

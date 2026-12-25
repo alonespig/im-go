@@ -22,6 +22,8 @@ set(GOIM_CLIENT_SOURCES
     src/network/WsClient.cpp
     src/managers/SessionManager.h
     src/managers/SessionManager.cpp
+    src/managers/SyncManager.h
+    src/managers/SyncManager.cpp
     src/storage/LocalStore.h
     src/storage/LocalStore.cpp
     src/controllers/AuthController.h

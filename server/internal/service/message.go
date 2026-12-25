@@ -48,6 +48,15 @@ type MessageHistoryPage struct {
 	NextSeq int64
 }
 
+// AckResult 是持久化并推进游标后的用户级回执状态。
+type AckResult struct {
+	ConversationID uint64
+	ActorID        uint64
+	DeliveredSeq   int64
+	ReadSeq        int64
+	RecipientIDs   []uint64
+}
+
 type messageCreatedEvent struct {
 	Version        int    `json:"version"`
 	EventID        string `json:"event_id"`
@@ -327,6 +336,72 @@ func (s *MessageService) GetForDispatch(ctx context.Context, messageID uint64) (
 		return nil, nil, err
 	}
 	return message, recipients, nil
+}
+
+// Ack 单调推进当前用户已送达或已读游标；read 同时保证 read <= delivered 的数据库约束。
+func (s *MessageService) Ack(ctx context.Context, userID, conversationID uint64, throughSeq int64, read bool) (*AckResult, error) {
+	if userID == 0 {
+		return nil, errcode.ErrUnauthenticated
+	}
+	if conversationID == 0 || throughSeq < 0 {
+		return nil, errcode.ErrInvalidParams.Wrap(errors.New("conversation_id 与 through_seq 超出允许范围"))
+	}
+	var result *AckResult
+	err := s.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
+		conversation, err := s.conversations.LockConversationForUpdate(txCtx, conversationID)
+		if err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				return errcode.ErrConversationNotFound.Wrap(err)
+			}
+			return err
+		}
+		member, err := s.conversations.FindMember(txCtx, conversationID, userID)
+		if err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				return errcode.ErrNotConversationMember.Wrap(err)
+			}
+			return err
+		}
+		if !member.IsCurrent() {
+			return errcode.ErrNotConversationMember
+		}
+		lastVisible := conversation.NextSeq - 1
+		if throughSeq > lastVisible {
+			return errcode.ErrInvalidParams.Wrap(errors.New("through_seq 超过会话当前可见序号"))
+		}
+		delivered := member.LastDeliveredSeq
+		readSeq := member.LastReadSeq
+		if throughSeq > delivered {
+			delivered = throughSeq
+		}
+		if read && throughSeq > readSeq {
+			readSeq = throughSeq
+		}
+		if readSeq > delivered {
+			delivered = readSeq
+		}
+		if delivered != member.LastDeliveredSeq || readSeq != member.LastReadSeq {
+			if err := s.conversations.UpdateCursors(txCtx, conversationID, userID, delivered, readSeq, s.now().UTC()); err != nil {
+				if errors.Is(err, repository.ErrNotFound) {
+					return errcode.ErrNotConversationMember.Wrap(err)
+				}
+				return err
+			}
+		}
+		recipients, err := s.conversations.ListCurrentMemberIDs(txCtx, conversationID)
+		if err != nil {
+			return err
+		}
+		result = &AckResult{
+			ConversationID: conversationID, ActorID: userID, DeliveredSeq: delivered,
+			ReadSeq: readSeq, RecipientIDs: recipients,
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func normalizeTextContent(raw model.JSON) (model.JSON, error) {

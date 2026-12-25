@@ -2,6 +2,7 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QString>
 
 struct ApiEnvelope {
@@ -9,6 +10,7 @@ struct ApiEnvelope {
     int code = 0;
     QString message;
     QJsonObject data;
+    QJsonValue dataValue;
     QString requestId;
 };
 

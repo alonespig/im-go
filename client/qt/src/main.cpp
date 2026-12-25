@@ -1,6 +1,7 @@
 #include "controllers/AuthController.h"
 #include "controllers/ChatController.h"
 #include "managers/SessionManager.h"
+#include "managers/SyncManager.h"
 #include "models/ConversationModel.h"
 #include "network/HttpClient.h"
 #include "network/WsClient.h"
@@ -46,14 +47,30 @@ int main(int argc, char *argv[])
     AuthController auth(&http, &session);
     LocalStore localStore;
     ChatController chat(&realtime, &localStore, &session);
+    SyncManager sync(&http, &realtime, &localStore, &session);
     ConversationModel conversations;
     LoginWindow loginWindow;
     MainWindow mainWindow(&conversations);
+    bool firstRealtimeReady = true;
 
     QObject::connect(&loginWindow, &LoginWindow::loginRequested, &auth, &AuthController::login);
     QObject::connect(&loginWindow, &LoginWindow::registerRequested, &auth, &AuthController::registerAccount);
     QObject::connect(&auth, &AuthController::busyChanged, &loginWindow, &LoginWindow::setBusy);
     QObject::connect(&chat, &ChatController::realtimeStatusChanged, &mainWindow, &MainWindow::setRealtimeStatus);
+    QObject::connect(&sync, &SyncManager::conversationsUpdated, &mainWindow, &MainWindow::setConversations);
+    QObject::connect(&sync, &SyncManager::stateChanged, &mainWindow, &MainWindow::setRealtimeStatus);
+    QObject::connect(&realtime, &WsClient::ready, &sync, [&]() {
+        if (firstRealtimeReady) {
+            firstRealtimeReady = false;
+            return;
+        }
+        sync.syncAfterReconnect();
+    });
+    QObject::connect(&chat, &ChatController::messageReceived, &sync,
+                     [&sync](const ChatMessage &message) {
+                         sync.detectSequenceGap(message.conversationId, message.seq);
+                     });
+    QObject::connect(&mainWindow, &MainWindow::messageSendRequested, &chat, &ChatController::sendText);
     QObject::connect(&auth, &AuthController::errorOccurred, &loginWindow,
                      [&loginWindow](const QString &message) { loginWindow.showMessage(message, true); });
     QObject::connect(&auth, &AuthController::registerSucceeded, &loginWindow, [&loginWindow]() {
@@ -70,11 +87,15 @@ int main(int argc, char *argv[])
         mainWindow.setRealtimeStatus(QStringLiteral("正在连接"));
         mainWindow.show();
         loginWindow.hide();
+        sync.startForCurrentAccount();
+        sync.syncAfterLogin();
         chat.connectRealtime();
     });
     QObject::connect(&mainWindow, &MainWindow::logoutRequested, &mainWindow, [&]() {
         auth.logout();
         chat.disconnectRealtime();
+        sync.stop();
+        firstRealtimeReady = true;
         localStore.close();
         conversations.clear();
         mainWindow.hide();

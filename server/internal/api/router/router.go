@@ -112,6 +112,7 @@ func registerAuthenticatedRoutes(v1 *gin.RouterGroup, opts Options) {
 		authed.DELETE("/friends/:user_id", opts.Friends.RemoveFriend)
 	}
 	if opts.Conversations != nil {
+		authed.GET("/conversations", opts.Conversations.List)
 		authed.POST("/conversations/direct", opts.Conversations.CreateDirect)
 	}
 	if opts.Messages != nil {

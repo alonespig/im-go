@@ -47,3 +47,18 @@ func (h *ConversationHandler) CreateDirect(c *gin.Context) {
 	}
 	response.SuccessStatus(c, http.StatusOK, mapper.ToDirectConversationResponse(result))
 }
+
+// List 返回当前用户所有可访问会话摘要，供登录/重连/周期对账。
+func (h *ConversationHandler) List(c *gin.Context) {
+	userID, ok := middleware.CurrentUserID(c)
+	if !ok {
+		response.Fail(c, errcode.ErrUnauthenticated)
+		return
+	}
+	summaries, err := h.conversations.List(c.Request.Context(), userID)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.Success(c, mapper.ToConversationSummaryResponses(summaries))
+}

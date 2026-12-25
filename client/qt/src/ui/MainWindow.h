@@ -3,6 +3,7 @@
 #include "protocol/Types.h"
 
 #include <QMainWindow>
+#include <QVector>
 
 class ConversationModel;
 class QLabel;
@@ -19,9 +20,11 @@ public:
 
     void setCurrentUser(const UserProfile &user);
     void setRealtimeStatus(const QString &status);
+    void setConversations(const QVector<ConversationSummary> &conversations);
 
 signals:
     void logoutRequested();
+    void messageSendRequested(const QString &conversationId, const QString &text);
 
 private:
     QWidget *createNavigation();
@@ -40,4 +43,5 @@ private:
     QStackedWidget *m_chatStack = nullptr;
     QTextEdit *m_composer = nullptr;
     QPushButton *m_sendButton = nullptr;
+    QString m_selectedConversationId;
 };

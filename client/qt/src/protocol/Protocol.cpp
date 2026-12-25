@@ -47,6 +47,7 @@ ApiEnvelope parseEnvelope(const QByteArray &body)
     envelope.message = message.toString();
     envelope.requestId = root.value(QStringLiteral("request_id")).toString();
     const QJsonValue data = root.value(QStringLiteral("data"));
+    envelope.dataValue = data;
     if (data.isObject())
         envelope.data = data.toObject();
     return envelope;

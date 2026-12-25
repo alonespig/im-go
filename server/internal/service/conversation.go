@@ -127,3 +127,11 @@ func (s *ConversationService) CreateDirect(ctx context.Context, userID, peerID u
 	}
 	return &DirectConversation{Conversation: conversation, Member: member, Peer: peer}, nil
 }
+
+// List 返回当前用户所有 left_seq IS NULL 会话的轻量摘要和未读数。
+func (s *ConversationService) List(ctx context.Context, userID uint64) ([]repository.ConversationSummary, error) {
+	if userID == 0 {
+		return nil, errcode.ErrUnauthenticated
+	}
+	return s.conversations.ListAccessible(ctx, userID)
+}

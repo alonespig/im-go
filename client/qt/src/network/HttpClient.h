@@ -3,6 +3,7 @@
 #include "protocol/Protocol.h"
 
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QUrl>
@@ -14,6 +15,7 @@ class HttpClient final : public QObject {
 
 public:
     using SuccessHandler = std::function<void(const QJsonObject &)>;
+    using ValueSuccessHandler = std::function<void(const QJsonValue &)>;
     using ErrorHandler = std::function<void(int, const QString &)>;
 
     explicit HttpClient(const QUrl &baseUrl, QObject *parent = nullptr);
@@ -23,10 +25,12 @@ public:
     void postJson(const QString &path, const QJsonObject &payload,
                   SuccessHandler onSuccess, ErrorHandler onError);
     void getJson(const QString &path, SuccessHandler onSuccess, ErrorHandler onError);
+    void getJsonValue(const QString &path, ValueSuccessHandler onSuccess, ErrorHandler onError);
 
 private:
     QNetworkRequest makeRequest(const QString &path, bool jsonBody) const;
     void finishReply(QNetworkReply *reply, SuccessHandler onSuccess, ErrorHandler onError);
+    void finishValueReply(QNetworkReply *reply, ValueSuccessHandler onSuccess, ErrorHandler onError);
 
     QUrl m_baseUrl;
     QNetworkAccessManager m_network;
