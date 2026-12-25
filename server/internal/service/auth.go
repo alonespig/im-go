@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -37,6 +38,10 @@ const (
 // usernamePattern keeps usernames lowercase, 3-32 characters, starting with a
 // letter or digit and otherwise limited to [a-z0-9_.-].
 var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{2,31}$`)
+
+// dummyPasswordHash 是固定成本为 10 的有效 bcrypt 哈希。账号不存在时仍执行一次
+// 等价校验，避免通过响应耗时区分“用户不存在”和“密码错误”。
+const dummyPasswordHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 
 // Principal is the authenticated identity attached to a request.
 type Principal struct {
@@ -162,6 +167,7 @@ func (s *AuthService) Login(ctx context.Context, username, password, deviceID st
 	user, err := s.users.FindByUsername(ctx, NormalizeUsername(username))
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
+			_ = utils.VerifyPassword(dummyPasswordHash, password)
 			return nil, errcode.ErrInvalidCredentials
 		}
 		return nil, err
@@ -190,6 +196,9 @@ func (s *AuthService) Login(ctx context.Context, username, password, deviceID st
 	}
 	accessToken, expiresAt, err := s.tokens.Issue(user.ID, session.ID)
 	if err != nil {
+		if revokeErr := s.sessions.Revoke(ctx, session.ID, now); revokeErr != nil {
+			return nil, errors.Join(err, fmt.Errorf("登录令牌签发失败后吊销会话: %w", revokeErr))
+		}
 		return nil, err
 	}
 	return &LoginResult{

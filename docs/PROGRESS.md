@@ -198,3 +198,10 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 - `UserRepository`、`SessionRepository` 接口移至 Repository 层；GORM 实现分别改为包内私有的 `userRepository`、`sessionRepository`，构造函数返回接口，并加入编译期实现检查。
 - `AuthService` 与 `UserService` 不再自行声明存储接口，只依赖 Repository 导出的业务契约。
 - 实际执行 `gofmt -w internal/repository internal/service internal/api/router/account_test.go` 与 `go test -count=1 ./internal/repository ./internal/service ./internal/api/router`，三个包均通过。
+
+### 认证与 HTTP 边界加固
+
+- 账号不存在时仍执行固定 bcrypt 成本的 dummy 校验，使错误凭据路径具有接近的密码校验成本。
+- 登录会话创建后若 JWT 签发失败，服务会补偿吊销该会话；增加失败注入单元测试验证不遗留未吊销会话。
+- 普通 JSON API 增加 1 MiB 请求体上限；新增业务码 `10007` 与 HTTP 413 映射，超限请求不会进入用户创建逻辑。
+- 实际执行 `gofmt`、`go test -count=1 ./internal/service ./internal/api/response ./internal/api/middleware ./internal/api/router` 与 `go vet ./internal/service ./internal/api/...`，全部通过。

@@ -47,6 +47,7 @@ var codeStatus = map[int]int{
 	errcode.CodeUnavailable:      http.StatusServiceUnavailable,
 	errcode.CodeRouteNotFound:    http.StatusNotFound,
 	errcode.CodeMethodNotAllowed: http.StatusMethodNotAllowed,
+	errcode.CodeRequestTooLarge:  http.StatusRequestEntityTooLarge,
 
 	errcode.CodeUnauthenticated: http.StatusUnauthorized,
 	errcode.CodeTokenExpired:    http.StatusUnauthorized,

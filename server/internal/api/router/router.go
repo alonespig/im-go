@@ -62,14 +62,17 @@ func registerPublicRoutes(v1 *gin.RouterGroup, opts Options) {
 		return
 	}
 	v1.POST("/auth/register",
+		middleware.BodyLimit(middleware.MaxJSONBodyBytes),
 		middleware.RateLimit(opts.Limiter, middleware.RegisterRateLimitPerIP, middleware.AuthRateLimitWindow, middleware.ClientIPRateLimitKey("register")),
 		opts.Auth.Register,
 	)
 	v1.POST("/auth/login",
+		middleware.BodyLimit(middleware.MaxJSONBodyBytes),
 		middleware.RateLimit(opts.Limiter, middleware.LoginRateLimitPerIP, middleware.AuthRateLimitWindow, middleware.ClientIPRateLimitKey("login")),
 		opts.Auth.Login,
 	)
 	v1.POST("/auth/refresh",
+		middleware.BodyLimit(middleware.MaxJSONBodyBytes),
 		middleware.RateLimit(opts.Limiter, middleware.RefreshRateLimitPerIP, middleware.AuthRateLimitWindow, middleware.ClientIPRateLimitKey("refresh")),
 		opts.Auth.Refresh,
 	)
@@ -80,7 +83,10 @@ func registerAuthenticatedRoutes(v1 *gin.RouterGroup, opts Options) {
 	if opts.Auth == nil && opts.Users == nil {
 		return
 	}
-	authed := v1.Group("", middleware.Auth(opts.Authenticator))
+	authed := v1.Group("",
+		middleware.Auth(opts.Authenticator),
+		middleware.BodyLimit(middleware.MaxJSONBodyBytes),
+	)
 	if opts.Auth != nil {
 		authed.POST("/auth/logout", opts.Auth.Logout)
 	}

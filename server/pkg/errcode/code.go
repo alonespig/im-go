@@ -11,6 +11,7 @@ const (
 	CodeUnavailable      = 10004
 	CodeRouteNotFound    = 10005
 	CodeMethodNotAllowed = 10006
+	CodeRequestTooLarge  = 10007
 
 	CodeUnauthenticated = 11001
 	CodeTokenExpired    = 11002
@@ -63,6 +64,7 @@ var (
 	ErrUnavailable      = New(CodeUnavailable, "service temporarily unavailable")
 	ErrRouteNotFound    = New(CodeRouteNotFound, "route not found")
 	ErrMethodNotAllowed = New(CodeMethodNotAllowed, "method not allowed")
+	ErrRequestTooLarge  = New(CodeRequestTooLarge, "request body is too large")
 
 	ErrUnauthenticated = New(CodeUnauthenticated, "authentication required")
 	ErrTokenExpired    = New(CodeTokenExpired, "token has expired")

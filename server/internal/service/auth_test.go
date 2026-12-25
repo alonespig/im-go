@@ -302,6 +302,25 @@ func TestLoginRejectsBadCredentials(t *testing.T) {
 	}
 }
 
+func TestLoginRevokesSessionWhenTokenIssueFails(t *testing.T) {
+	f := newAuthFixture()
+	f.seedUser(t, "alice", "correct-horse")
+	f.svc.tokens = nil
+
+	_, err := f.svc.Login(context.Background(), "alice", "correct-horse", "")
+	if err == nil {
+		t.Fatal("签发令牌失败时登录必须返回错误")
+	}
+	if len(f.sessions.sessions) != 1 || f.sessions.revokeCalls != 1 {
+		t.Fatalf("登录失败后应补偿吊销刚创建的会话，sessions=%d revokeCalls=%d", len(f.sessions.sessions), f.sessions.revokeCalls)
+	}
+	for _, session := range f.sessions.sessions {
+		if session.RevokedAt == nil {
+			t.Fatal("令牌签发失败后遗留了未吊销会话")
+		}
+	}
+}
+
 func TestLoginRejectsDisabledUser(t *testing.T) {
 	f := newAuthFixture()
 	user := f.seedUser(t, "alice", "correct-horse")

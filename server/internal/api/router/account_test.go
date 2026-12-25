@@ -17,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"goim/internal/api/handler"
+	"goim/internal/api/middleware"
 	"goim/internal/model"
 	"goim/internal/repository"
 	"goim/internal/service"
@@ -289,6 +290,21 @@ func newAccountFixture(t *testing.T) *accountFixture {
 		sessions: sessions,
 		tokens:   tokens,
 		limiter:  limiter,
+	}
+}
+
+func TestJSONBodyLimitReturnsRequestTooLarge(t *testing.T) {
+	f := newAccountFixture(t)
+	body := `{"username":"alice","password":"correct-horse","nickname":"` + strings.Repeat("a", int(middleware.MaxJSONBodyBytes)) + `"}`
+	w := f.do(http.MethodPost, "/api/v1/auth/register", body, "")
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("超限请求状态码 = %d，期望 413；body=%s", w.Code, w.Body.String())
+	}
+	if got := decodeEnvelope(t, w); got.Code != errcode.CodeRequestTooLarge {
+		t.Fatalf("超限请求业务码 = %d，期望 %d", got.Code, errcode.CodeRequestTooLarge)
+	}
+	if f.users.count() != 0 {
+		t.Fatal("超限请求不得创建用户")
 	}
 }
 

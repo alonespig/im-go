@@ -27,8 +27,8 @@ func NewAuthHandler(auth *service.AuthService) *AuthHandler {
 // with HTTP 201 Created.
 func (h *AuthHandler) Register(c *gin.Context) {
 	var req dto.RegisterRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Fail(c, errcode.ErrInvalidParams.Wrap(err))
+	if err := bindJSON(c, &req); err != nil {
+		response.Fail(c, err)
 		return
 	}
 	user, err := h.auth.Register(c.Request.Context(), req.Username, req.Password, req.Nickname)
@@ -42,8 +42,8 @@ func (h *AuthHandler) Register(c *gin.Context) {
 // Login handles POST /api/v1/auth/login.
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req dto.LoginRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Fail(c, errcode.ErrInvalidParams.Wrap(err))
+	if err := bindJSON(c, &req); err != nil {
+		response.Fail(c, err)
 		return
 	}
 	result, err := h.auth.Login(c.Request.Context(), req.Username, req.Password, req.DeviceID)
@@ -58,8 +58,8 @@ func (h *AuthHandler) Login(c *gin.Context) {
 // rotated and stops working immediately.
 func (h *AuthHandler) Refresh(c *gin.Context) {
 	var req dto.RefreshRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.Fail(c, errcode.ErrInvalidParams.Wrap(err))
+	if err := bindJSON(c, &req); err != nil {
+		response.Fail(c, err)
 		return
 	}
 	pair, err := h.auth.Refresh(c.Request.Context(), req.RefreshToken)

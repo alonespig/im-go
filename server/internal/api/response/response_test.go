@@ -109,7 +109,7 @@ func TestFailUnregisteredAppErrorCodeIsTreatedAsUnknown(t *testing.T) {
 func TestEveryPredefinedCodeHasHTTPStatus(t *testing.T) {
 	codes := []int{
 		errcode.CodeInvalidParams, errcode.CodeInternal, errcode.CodeRateLimited, errcode.CodeUnavailable,
-		errcode.CodeRouteNotFound, errcode.CodeMethodNotAllowed,
+		errcode.CodeRouteNotFound, errcode.CodeMethodNotAllowed, errcode.CodeRequestTooLarge,
 		errcode.CodeUnauthenticated, errcode.CodeTokenExpired, errcode.CodeForbidden, errcode.CodeTokenInvalid,
 		errcode.CodeSessionRevoked, errcode.CodeUserNotFound, errcode.CodeInvalidCredentials,
 		errcode.CodeUsernameExists, errcode.CodeUserDisabled, errcode.CodeNotFriends,
