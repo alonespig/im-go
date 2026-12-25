@@ -38,23 +38,6 @@ const (
 // letter or digit and otherwise limited to [a-z0-9_.-].
 var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{2,31}$`)
 
-// UserStore is the subset of user persistence the auth service needs.
-type UserStore interface {
-	Create(ctx context.Context, user *model.User) error
-	FindByID(ctx context.Context, id uint64) (*model.User, error)
-	FindByUsername(ctx context.Context, username string) (*model.User, error)
-	Search(ctx context.Context, keyword string, offset, limit int) ([]model.User, int64, error)
-}
-
-// SessionStore is the subset of session persistence the auth service needs.
-type SessionStore interface {
-	Create(ctx context.Context, session *model.UserSession) error
-	FindByID(ctx context.Context, id uint64) (*model.UserSession, error)
-	FindByRefreshHash(ctx context.Context, refreshHash string) (*model.UserSession, error)
-	RotateRefreshHash(ctx context.Context, id uint64, oldHash, newHash string, expiresAt time.Time) (bool, error)
-	Revoke(ctx context.Context, id uint64, revokedAt time.Time) error
-}
-
 // Principal is the authenticated identity attached to a request.
 type Principal struct {
 	UserID    uint64
@@ -79,15 +62,15 @@ type TokenPair struct {
 // AuthService implements registration, login, refresh, logout and access
 // token authentication.
 type AuthService struct {
-	users      UserStore
-	sessions   SessionStore
+	users      repository.UserRepository
+	sessions   repository.SessionRepository
 	tokens     *jwt.Manager
 	refreshTTL time.Duration
 	now        func() time.Time
 }
 
 // NewAuthService wires the auth service with its stores and token manager.
-func NewAuthService(users UserStore, sessions SessionStore, tokens *jwt.Manager) *AuthService {
+func NewAuthService(users repository.UserRepository, sessions repository.SessionRepository, tokens *jwt.Manager) *AuthService {
 	return &AuthService{
 		users:      users,
 		sessions:   sessions,

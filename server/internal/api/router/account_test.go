@@ -27,8 +27,8 @@ import (
 
 const routerTestSecret = "router-test-secret-not-used-in-production"
 
-// memUserStore is an in-memory service.UserStore used to exercise the full
-// HTTP stack without touching MySQL.
+// memUserStore 是测试使用的内存用户仓储，用于在不访问 MySQL 的情况下
+// 覆盖完整 HTTP 调用栈。
 type memUserStore struct {
 	mu     sync.Mutex
 	nextID uint64

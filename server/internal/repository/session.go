@@ -11,18 +11,29 @@ import (
 	"goim/internal/model"
 )
 
-// SessionRepository provides persistence for the user_sessions table.
-type SessionRepository struct {
+// SessionRepository 定义登录会话的数据访问契约。
+type SessionRepository interface {
+	Create(ctx context.Context, session *model.UserSession) error
+	FindByID(ctx context.Context, id uint64) (*model.UserSession, error)
+	FindByRefreshHash(ctx context.Context, refreshHash string) (*model.UserSession, error)
+	RotateRefreshHash(ctx context.Context, id uint64, oldHash, newHash string, expiresAt time.Time) (bool, error)
+	Revoke(ctx context.Context, id uint64, revokedAt time.Time) error
+}
+
+// sessionRepository 是登录会话仓储的 MySQL/GORM 实现。
+type sessionRepository struct {
 	db *gorm.DB
 }
 
-// NewSessionRepository creates a SessionRepository using the given GORM handle.
-func NewSessionRepository(db *gorm.DB) *SessionRepository {
-	return &SessionRepository{db: db}
+var _ SessionRepository = (*sessionRepository)(nil)
+
+// NewSessionRepository 使用给定数据库连接创建登录会话仓储接口。
+func NewSessionRepository(db *gorm.DB) SessionRepository {
+	return &sessionRepository{db: db}
 }
 
 // Create inserts a new session row.
-func (r *SessionRepository) Create(ctx context.Context, session *model.UserSession) error {
+func (r *sessionRepository) Create(ctx context.Context, session *model.UserSession) error {
 	if err := r.db.WithContext(ctx).Create(session).Error; err != nil {
 		return mapError("create session", err)
 	}
@@ -30,7 +41,7 @@ func (r *SessionRepository) Create(ctx context.Context, session *model.UserSessi
 }
 
 // FindByID loads a session by primary key.
-func (r *SessionRepository) FindByID(ctx context.Context, id uint64) (*model.UserSession, error) {
+func (r *sessionRepository) FindByID(ctx context.Context, id uint64) (*model.UserSession, error) {
 	var session model.UserSession
 	err := r.db.WithContext(ctx).Where("id = ?", id).Take(&session).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -44,7 +55,7 @@ func (r *SessionRepository) FindByID(ctx context.Context, id uint64) (*model.Use
 
 // FindByRefreshHash loads a session by the SHA-256 hex digest of its current
 // refresh token.
-func (r *SessionRepository) FindByRefreshHash(ctx context.Context, refreshHash string) (*model.UserSession, error) {
+func (r *sessionRepository) FindByRefreshHash(ctx context.Context, refreshHash string) (*model.UserSession, error) {
 	var session model.UserSession
 	err := r.db.WithContext(ctx).Where("refresh_hash = ?", refreshHash).Take(&session).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -59,7 +70,7 @@ func (r *SessionRepository) FindByRefreshHash(ctx context.Context, refreshHash s
 // RotateRefreshHash atomically replaces the stored refresh hash when the old
 // hash still matches and the session is active. It reports whether the row was
 // updated; a false result means the token was already rotated or revoked.
-func (r *SessionRepository) RotateRefreshHash(ctx context.Context, id uint64, oldHash, newHash string, expiresAt time.Time) (bool, error) {
+func (r *sessionRepository) RotateRefreshHash(ctx context.Context, id uint64, oldHash, newHash string, expiresAt time.Time) (bool, error) {
 	res := r.db.WithContext(ctx).Model(&model.UserSession{}).
 		Where("id = ? AND refresh_hash = ? AND revoked_at IS NULL", id, oldHash).
 		Updates(map[string]any{
@@ -74,7 +85,7 @@ func (r *SessionRepository) RotateRefreshHash(ctx context.Context, id uint64, ol
 
 // Revoke marks a session as revoked. Revoking an already revoked session is a
 // no-op.
-func (r *SessionRepository) Revoke(ctx context.Context, id uint64, revokedAt time.Time) error {
+func (r *sessionRepository) Revoke(ctx context.Context, id uint64, revokedAt time.Time) error {
 	res := r.db.WithContext(ctx).Model(&model.UserSession{}).
 		Where("id = ? AND revoked_at IS NULL", id).
 		Update("revoked_at", revokedAt.UTC())

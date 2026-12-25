@@ -192,3 +192,9 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 - Repository 接口归属与私有实现重构、登录时序侧信道、请求体上限与会话补偿按 `docs/AUDIT.md` 继续独立提交。
 - 英文自写注释尚未全部翻译，持续作为接管技术债跟踪。
 - 实际开发仍处于 M2 之前；本段不将后续功能标记为完成。
+
+### Repository 接口规范化
+
+- `UserRepository`、`SessionRepository` 接口移至 Repository 层；GORM 实现分别改为包内私有的 `userRepository`、`sessionRepository`，构造函数返回接口，并加入编译期实现检查。
+- `AuthService` 与 `UserService` 不再自行声明存储接口，只依赖 Repository 导出的业务契约。
+- 实际执行 `gofmt -w internal/repository internal/service internal/api/router/account_test.go` 与 `go test -count=1 ./internal/repository ./internal/service ./internal/api/router`，三个包均通过。

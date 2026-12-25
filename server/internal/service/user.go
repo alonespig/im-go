@@ -22,11 +22,11 @@ const (
 
 // UserService implements user profile lookup and search.
 type UserService struct {
-	users UserStore
+	users repository.UserRepository
 }
 
 // NewUserService wires the user service.
-func NewUserService(users UserStore) *UserService {
+func NewUserService(users repository.UserRepository) *UserService {
 	return &UserService{users: users}
 }
 

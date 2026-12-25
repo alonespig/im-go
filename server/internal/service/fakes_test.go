@@ -11,7 +11,7 @@ import (
 	"goim/internal/repository"
 )
 
-// fakeUserStore is a concurrency-safe in-memory UserStore for service tests.
+// fakeUserStore 是测试使用的并发安全内存用户仓储。
 type fakeUserStore struct {
 	mu sync.Mutex
 

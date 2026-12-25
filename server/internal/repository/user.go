@@ -11,18 +11,28 @@ import (
 	"goim/internal/model"
 )
 
-// UserRepository provides persistence for the users table.
-type UserRepository struct {
+// UserRepository 定义用户数据访问契约，业务层只依赖该接口。
+type UserRepository interface {
+	Create(ctx context.Context, user *model.User) error
+	FindByID(ctx context.Context, id uint64) (*model.User, error)
+	FindByUsername(ctx context.Context, username string) (*model.User, error)
+	Search(ctx context.Context, keyword string, offset, limit int) ([]model.User, int64, error)
+}
+
+// userRepository 是用户仓储的 MySQL/GORM 实现，不对包外暴露具体类型。
+type userRepository struct {
 	db *gorm.DB
 }
 
-// NewUserRepository creates a UserRepository using the given GORM handle.
-func NewUserRepository(db *gorm.DB) *UserRepository {
-	return &UserRepository{db: db}
+var _ UserRepository = (*userRepository)(nil)
+
+// NewUserRepository 使用给定数据库连接创建用户仓储接口。
+func NewUserRepository(db *gorm.DB) UserRepository {
+	return &userRepository{db: db}
 }
 
 // Create inserts a new user. A duplicate username yields ErrDuplicate.
-func (r *UserRepository) Create(ctx context.Context, user *model.User) error {
+func (r *userRepository) Create(ctx context.Context, user *model.User) error {
 	if err := r.db.WithContext(ctx).Create(user).Error; err != nil {
 		return mapError("create user", err)
 	}
@@ -30,7 +40,7 @@ func (r *UserRepository) Create(ctx context.Context, user *model.User) error {
 }
 
 // FindByID loads a user by primary key.
-func (r *UserRepository) FindByID(ctx context.Context, id uint64) (*model.User, error) {
+func (r *userRepository) FindByID(ctx context.Context, id uint64) (*model.User, error) {
 	var user model.User
 	err := r.db.WithContext(ctx).Where("id = ?", id).Take(&user).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -43,7 +53,7 @@ func (r *UserRepository) FindByID(ctx context.Context, id uint64) (*model.User, 
 }
 
 // FindByUsername loads a user by exact username.
-func (r *UserRepository) FindByUsername(ctx context.Context, username string) (*model.User, error) {
+func (r *userRepository) FindByUsername(ctx context.Context, username string) (*model.User, error) {
 	var user model.User
 	err := r.db.WithContext(ctx).Where("username = ?", username).Take(&user).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -57,7 +67,7 @@ func (r *UserRepository) FindByUsername(ctx context.Context, username string) (*
 
 // Search lists active users whose username or nickname matches keyword,
 // ordered deterministically by username then id.
-func (r *UserRepository) Search(ctx context.Context, keyword string, offset, limit int) ([]model.User, int64, error) {
+func (r *userRepository) Search(ctx context.Context, keyword string, offset, limit int) ([]model.User, int64, error) {
 	pattern := "%" + escapeLike(keyword) + "%"
 	base := r.db.WithContext(ctx).Model(&model.User{}).
 		Where("status = ?", model.UserStatusActive).
