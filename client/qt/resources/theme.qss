@@ -1,0 +1,152 @@
+* {
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 13px;
+    color: #232B36;
+}
+
+QWidget#authRoot, QWidget#mainSurface {
+    background: #F7F8FA;
+}
+
+QLabel#authTitle {
+    font-size: 26px;
+    font-weight: 600;
+    color: #232B36;
+}
+
+QLabel#mutedText, QLabel#statusText, QLabel#userLabel {
+    color: #687386;
+    font-size: 12px;
+}
+
+QLabel#formMessage[error="false"] {
+    color: #3568B8;
+}
+
+QLabel#formMessage[error="true"] {
+    color: #B33A3A;
+}
+
+QLineEdit, QTextEdit {
+    background: #FFFFFF;
+    border: 1px solid #D8DEE6;
+    border-radius: 3px;
+    padding: 8px;
+    selection-background-color: #3568B8;
+    selection-color: #FFFFFF;
+}
+
+QLineEdit:focus, QTextEdit:focus {
+    border: 1px solid #3568B8;
+}
+
+QPushButton#primaryButton {
+    min-height: 34px;
+    padding: 0 18px;
+    color: #FFFFFF;
+    background: #3568B8;
+    border: 1px solid #3568B8;
+    border-radius: 3px;
+    font-weight: 600;
+}
+
+QPushButton#primaryButton:hover {
+    background: #2D5BA3;
+}
+
+QPushButton#primaryButton:pressed {
+    background: #254D8C;
+}
+
+QPushButton#primaryButton:disabled {
+    color: #F2F4F7;
+    background: #AAB8CB;
+    border-color: #AAB8CB;
+}
+
+QPushButton#linkButton {
+    border: none;
+    color: #3568B8;
+    background: transparent;
+    padding: 6px;
+}
+
+QFrame#navigation {
+    background: #EEF1F5;
+    border-right: 1px solid #DDE2E8;
+}
+
+QLabel#navMark {
+    font-size: 17px;
+    font-weight: 700;
+    color: #3568B8;
+}
+
+QPushButton#navButton {
+    border: none;
+    border-radius: 3px;
+    color: #5F6B7A;
+    background: transparent;
+    font-size: 12px;
+}
+
+QPushButton#navButton:hover {
+    background: #E3E8EF;
+}
+
+QPushButton#navButton:checked {
+    background: #D6E2F4;
+    color: #234F94;
+    font-weight: 600;
+}
+
+QFrame#conversationPane {
+    background: #FFFFFF;
+    border-right: 1px solid #E3E7EB;
+}
+
+QLabel#paneTitle, QLabel#chatTitle {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+QListView#conversationList {
+    background: #FFFFFF;
+    border: none;
+    outline: none;
+}
+
+QListView#conversationList::item {
+    height: 60px;
+    padding: 0 12px;
+    border-bottom: 1px solid #EEF1F4;
+}
+
+QListView#conversationList::item:selected {
+    background: #EAF1FB;
+}
+
+QLabel#emptyState {
+    color: #687386;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+QFrame#chatPane {
+    background: #F8F9FB;
+}
+
+QFrame#chatHeader {
+    background: #FFFFFF;
+    border-bottom: 1px solid #E3E7EB;
+}
+
+QFrame#composer {
+    background: #FFFFFF;
+    border-top: 1px solid #E3E7EB;
+}
+
+QSplitter#mainSplitter::handle {
+    width: 1px;
+    background: #E3E7EB;
+}

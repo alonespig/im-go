@@ -1,5 +1,33 @@
 # GoIM Qt 桌面客户端
 
-本目录是独立 CMake 工程，目标技术栈为 Qt 6、C++17、Widgets、Network、WebSockets、SQL（SQLite）与 Qt Test。
+本目录是独立 CMake 工程，固定使用 Qt 6、C++17、Widgets、Network、WebSockets、SQL（SQLite）与 Qt Test。它与 `server/` 的 Go 模块和构建流程完全独立。
 
-客户端的登录注册、主界面、SQLite 缓存、WebSocket、`SyncManager` 四种同步触发、消息状态、群组和附件功能将在对应里程碑逐步实现。当前环境未在 PATH 中找到 Qt 6 工具链；真实构建与界面交互结果只记录到 `docs/PROGRESS.md`，不会以静态界面冒充验收。
+## 当前实现（M2 客户端外壳）
+
+- 登录/注册窗口：用户名、密码、昵称、确认密码、忙碌态与错误提示；调用真实 `/api/v1/auth/login`、`/api/v1/auth/register`，不含静态假数据。
+- 异步 HTTP：`QNetworkAccessManager`，统一解析 `Result<T>` 与错误消息，15 秒传输超时。
+- 会话状态：access/refresh token 只保存在当前进程内存，不写入 SQLite；退出时调用登出并清空。
+- SQLite：每个账号独立数据库文件，初始化 `local_conversations`、`local_messages`、`sync_cursor`、`pending_send` 及约束，为 M5 同步打基础。
+- 主窗口：左侧导航、会话列、聊天区、空状态、状态栏与消息编辑区；当前没有真实会话数据时明确显示空状态。
+- 协议与测试：提供十进制 ID 校验、序号比较、统一响应包络解析及 Qt Test 用例。
+
+## 构建
+
+```powershell
+cmake -S client/qt -B client/qt/build -G "MinGW Makefiles" `
+  -DCMAKE_C_COMPILER="<GNU gcc>" `
+  -DCMAKE_CXX_COMPILER="<GNU g++>" `
+  -DCMAKE_PREFIX_PATH="<Qt 6 安装前缀>"
+cmake --build client/qt/build
+ctest --test-dir client/qt/build --output-on-failure
+```
+
+运行：
+
+```powershell
+.\client\qt\build\goim_client.exe --server http://127.0.0.1:8080
+```
+
+## 当前验证限制
+
+本机只有 Qt 5.14.2，没有 `Qt6Config.cmake` 或 Qt 6 工具链。实际执行 CMake Configure 在选择 MinGW 编译器后明确失败于 `find_package(Qt6 REQUIRED ...)`；因此本目录代码尚未完成编译、ctest 或真实界面交互验收，不能标记为已验证。安装 Qt 6 后应按上述命令重建并检查登录、注册、主窗和最小尺寸。

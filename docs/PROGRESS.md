@@ -236,6 +236,32 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 
 ### 剩余事项
 
-- Qt 客户端认证/主窗/会话外壳尚未在本节提交，下一步同步建立独立 CMake 工程。
+- Qt 客户端认证/主窗/会话外壳已作为紧随其后的独立提交实现；仍受本机 Qt 6 缺失阻塞，未完成编译与交互验证。
 - 好友列表分页、HTTP 端到端和 Qt 界面交互仍需在 Qt 与完整集成验证中继续补测。
 - 消息、WebSocket、Outbox 与 Redis 路由尚未实现，不将 M2 整体标为已完成。
+
+---
+
+## M2 — Qt 客户端工程与认证外壳
+
+### 完成项
+
+- 建立独立 `client/qt/CMakeLists.txt`，声明 Qt 6 Widgets、Network、WebSockets、Sql 与可选 Qt Test 目标；源码按 `protocol/network/managers/storage/controllers/models/ui` 分层。
+- `HttpClient` 使用 `QNetworkAccessManager` 异步发送并解析统一响应，`AuthController` 调用真实注册/登录/登出接口；令牌只保存在 `SessionManager` 内存中。
+- `LocalStore` 按账号 ID 创建独立 SQLite 文件并初始化四张规格表、唯一约束与外键；尚未接入同步写入流程。
+- `LoginWindow` 实现登录/注册切换、密码确认、忙碌态和错误提示；`MainWindow` 实现左侧导航、会话列、聊天区、编辑区与空状态，样式集中在 `resources/theme.qss`。
+- 提供协议解析与边界测试源码 `tests/tst_protocol.cpp`，覆盖规范十进制 ID、序号比较、成功/异常响应包络。
+- 主界面当前只显示真实模型数据为空时的空状态，不含静态演示消息，也未宣称好友/消息流程已经可操作。
+
+### 实际执行的命令与结果
+
+| 命令 | 结果 |
+| --- | --- |
+| `cmake -S client/qt -B client/qt/build -DCMAKE_PREFIX_PATH=...` | 失败：系统无 NMake，尚未进入 Qt 检查 |
+| 指定 MSYS2 GCC 15.2.0、MinGW Makefiles 与现有 Qt 5.14.2 后重新 Configure | 编译器检测成功，随后在 `find_package(Qt6 REQUIRED ...)` 失败：找不到 `Qt6Config.cmake` |
+| 查找 Qt 6 安装 | `qmake6`、`qt-cmake` 不在 PATH；常见目录仅发现 `D:\Workspaces\Qt5.14.2`，未发现 `Qt6Config.cmake` |
+
+### 阻塞与限制
+
+- 未执行 Qt 6 编译、ctest 或 GUI 截图/操作验收；安装 Qt 6 后必须重跑构建并逐项检查实际界面，当前不得标记客户端已构建或界面验收通过。
+- 当前只完成 M2 所需认证与主窗外壳；好友申请 UI、真实会话列表和 WebSocket 状态将在后续客户端提交继续实现。
