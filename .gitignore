@@ -1,0 +1,30 @@
+# Local credentials and generated configuration — never commit real secrets.
+/config.yaml
+*.local.yaml
+.env
+.env.*
+
+# Build output
+/goim
+/bin/
+/dist/
+build/
+/client/build*/
+CMakeLists.txt.user
+
+# Runtime data, logs and local databases
+/runtime/
+/logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db-wal
+*.db-shm
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
