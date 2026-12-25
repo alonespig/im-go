@@ -106,12 +106,14 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 	conversations := repository.NewConversationRepository(mysqlClient.DB)
 	messages := repository.NewMessageRepository(mysqlClient.DB)
 	outboxRepository := repository.NewOutboxRepository(mysqlClient.DB)
+	groups := repository.NewGroupRepository(mysqlClient.DB)
 	transactor := repository.NewTransactor(mysqlClient.DB)
 	authService := service.NewAuthService(users, sessions, tokens)
 	userService := service.NewUserService(users)
 	friendService := service.NewFriendService(friends, users, transactor)
 	conversationService := service.NewConversationService(conversations, friends, users, transactor)
 	messageService := service.NewMessageService(messages, conversations, friends, transactor)
+	groupService := service.NewGroupService(groups, users, transactor)
 	messageRouter := im.NewRouter(redisClient, a.hub, cfg.Server.NodeID, a.instanceID)
 	authService.SetSessionKicker(messageRouter)
 	webSocketHandler := handler.NewWebSocketHandler(a.hub, authService, messageService, cfg.Server.NodeID, redisClient, messageRouter)
@@ -134,6 +136,7 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 		Friends:       handler.NewFriendHandler(friendService),
 		Conversations: handler.NewConversationHandler(conversationService),
 		Messages:      handler.NewMessageHandler(messageService),
+		Groups:        handler.NewGroupHandler(groupService),
 		WebSocket:     webSocketHandler,
 		Authenticator: authService,
 		Limiter:       redisClient,

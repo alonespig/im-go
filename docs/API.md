@@ -1,4 +1,4 @@
-# GoIM HTTP 与 WebSocket API（M5 后端）
+# GoIM HTTP 与 WebSocket API（M6 后端）
 
 前缀统一为 `/api/v1`，JSON 使用 UTF-8 与 snake_case。除注册、登录、刷新及健康检查外，均需 `Authorization: Bearer <access_token>`。数据库 ID、会话序号与未读数在 JSON 中使用十进制字符串。
 
@@ -114,6 +114,22 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 ```
 
 `GET /conversations` 返回当前用户所有 `left_seq IS NULL` 会话，按最近消息时间倒序。每个元素含 `joined_seq`、`last_seq`（服务端 `next_seq - 1`）、`last_read_seq`、`unread_count`、`peer`、`last_message` 与 `last_message_at`。未读数定义：`seq > max(joined_seq, last_read_seq)` 且 `sender_id != 当前用户`。列表是全量摘要，Qt 周期对账需处理所有会话，不把单个分页误当完整集合。
+
+## 群组与成员（M6）
+
+| 方法 | 路径 | 请求 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/conversations/group` | `name`、`member_ids` 字符串数组 | 201 返回群会话摘要；至少邀请 1 人，成员总数不超过 100 |
+| GET | `/conversations/{id}/members` | — | 当前成员可查询，返回 `user_id/username/nickname/role/joined_seq` |
+| POST | `/conversations/{id}/members` | `member_ids` | 群主或管理员邀请；已在群成员幂等跳过 |
+| DELETE | `/conversations/{id}/members/{uid}` | — | `uid=自己` 为退群，否则为移除；群主不能未转让直接退出 |
+| PATCH | `/conversations/{id}/members/{uid}` | `{"role":0}` 或 `{"role":1}` | 仅群主可设置/取消管理员 |
+
+角色值：`0` 普通成员、`1` 管理员、`2` 群主。普通成员只能自己退群；管理员可以移除普通成员，不能移除群主或同级管理员；群主可移除管理员与普通成员。创建群时全部成员 `joined_seq=0`。
+
+邀请时在会话行锁下将新成员 `joined_seq` 设为当时 `next_seq-1`，`last_delivered_seq` 与 `last_read_seq` 同样初始化到该边界，因此看不到入群前消息。退出/移除写入 `left_seq=next_seq-1`，立即撤销历史、发送、ACK 与成员列表权限。重新邀请已退出成员会重置到新的加入边界，不恢复旧历史缓存。
+
+群内每个可见 seq 仍由 `MessageService` 在会话行锁下连续分配；群成员发送只校验当前成员身份，不要求好友关系。群聊历史、未读、ACK、Outbox 与单聊共用同一套消息事实源和跨节点分发链路。
 
 ## 消息历史与增量补拉
 
@@ -255,4 +271,4 @@ Outbox 使用 `SELECT ... FOR UPDATE SKIP LOCKED`（READ COMMITTED）领取，�
 | 13007 | 409 | 好友申请已被处理 |
 | 14004 | 403 | 非好友不能创建单聊 |
 
-群组、联系人完善与文件附件在 M6/M7 继续实现。
+文件附件与客户端完整群管理界面在 M7 继续实现。

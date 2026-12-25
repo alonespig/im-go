@@ -182,3 +182,18 @@ func ToTokenResponse(pair *service.TokenPair) dto.TokenResponse {
 		ExpiresAt:    pair.ExpiresAt.UTC(),
 	}
 }
+
+// ToGroupMemberResponses 将群成员与公开资料转换为 DTO，不暴露内部游标和 ORM 字段。
+func ToGroupMemberResponses(details []repository.GroupMemberDetails) []dto.GroupMemberResponse {
+	responses := make([]dto.GroupMemberResponse, 0, len(details))
+	for _, detail := range details {
+		responses = append(responses, dto.GroupMemberResponse{
+			UserID:    strconv.FormatUint(detail.Member.UserID, 10),
+			Username:  detail.User.Username,
+			Nickname:  detail.User.Nickname,
+			Role:      detail.Member.Role,
+			JoinedSeq: strconv.FormatInt(detail.Member.JoinedSeq, 10),
+		})
+	}
+	return responses
+}

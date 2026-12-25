@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"goim/internal/service"
 	"goim/pkg/errcode"
 )
 
@@ -32,4 +33,19 @@ func parseID(raw, field string) (uint64, error) {
 		return 0, errcode.ErrInvalidParams.Wrap(fmt.Errorf("%s 必须是正整数字符串", field))
 	}
 	return id, nil
+}
+
+func parseIDList(values []string) ([]uint64, error) {
+	if len(values) > service.MaxGroupMembers {
+		return nil, errcode.ErrInvalidParams.Wrap(errors.New("member_ids 数量过多"))
+	}
+	ids := make([]uint64, 0, len(values))
+	for _, value := range values {
+		id, err := parseID(value, "member_ids")
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }

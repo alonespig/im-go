@@ -374,3 +374,30 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 - `gofmt -l .` 无输出；`go test -count=1` 覆盖 app、repository、service、全部 API 包、im、Redis、worker、Kafka 封装，全部通过；`go vet ./...` 与 `go build -o bin/goim.exe .` 通过。
 - 接入 M5 后再次启动真实 Kafka 3.5.0（ZooKeeper 模式）+ 隔离 MySQL + Redis 兼容测试服务，`TestTwoNodesExchangeMessageThroughOutboxKafkaAndRedis` 通过（1.51s），确认摘要/ACK 改动未破坏 Outbox→Kafka→路由→跨节点 push。
 - Kafka 自动测试改为每次使用独立 Topic 与消费组，避免上次已清理测试消息的历史 offset 阻塞新消费组；生产默认 Topic 仍为 `im.message.created`。
+
+---
+
+## M6 — 群组与成员管理后端
+
+### 完成项
+
+- 新增 `GroupRepository` 接口及私有 `groupRepository`，封装群会话行锁、成员行锁、创建/重入/退出、角色更新和成员公开资料聚合。
+- `GroupService.Create` 校验名称 1–64 字符、至少邀请 1 人、成员唯一且均存在并启用、总数不超过 100；在同一事务中创建 group conversation、群主成员和普通成员。
+- `Invite` 仅允许群主/管理员；持会话行锁，当前成员幂等跳过，新成员或将重入成员 `joined_seq=next_seq-1`，游标同步初始化到该边界，不恢复旧历史。
+- `RemoveOrLeave` 实现群主不能未转让退出、普通成员仅能自己退出、管理员仅能移除普通成员、群主可移除管理员/普通成员；`left_seq=next_seq-1` 立即撤销访问。
+- `SetRole` 仅群主可设置/取消管理员，禁止修改群主角色。
+- 新增 HTTP：`POST /conversations/group`、`GET/POST /conversations/:id/members`、`DELETE/PATCH /conversations/:id/members/:uid`。成员响应只含公开资料、角色与 joined_seq。
+- 群消息直接复用 M3/M4 的连续 seq、事务 Outbox、Kafka/Redis 分发和 M5 ACK，不另建群消息通道。
+
+### 实际验证
+
+| 命令 | 结果 |
+| --- | --- |
+| 隔离 MySQL 上 `GOIM_TEST_MYSQL_DSN=..._test go test -v -count=1 ./internal/repository` | 9 个集成测试全部通过；新增 `TestGroupMembershipRoleAndJoinedSequenceBoundaries` 验证群主/管理员角色、管理员邀请、新成员 joined_seq=1 看不到此前消息、只看到入群后 seq2、管理员不能移除群主、普通成员不能移除管理员、群主不能直接退出、移除后历史拒绝、非成员不能列出成员 |
+| `go test -count=1 ./internal/repository ./internal/service ./internal/api/... ./internal/app` | 全部通过 |
+| `gofmt -l .`、`go vet ./...`、`go build -o bin/goim.exe .` | 提交前执行并通过 |
+
+### 尚未完成
+
+- 群主转让接口未纳入当前固定 HTTP 契约，因此首版按规格允许的保守策略禁止群主未转让直接退出；转让/解散需后续明确契约后补，不宣称已完成。
+- Qt 客户端尚无群创建、成员列表、角色操作和管理界面；后端 HTTP 已可供后续客户端调用。

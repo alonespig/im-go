@@ -23,6 +23,7 @@ type Options struct {
 	Friends       *handler.FriendHandler
 	Conversations *handler.ConversationHandler
 	Messages      *handler.MessageHandler
+	Groups        *handler.GroupHandler
 	WebSocket     *handler.WebSocketHandler
 	Authenticator middleware.Authenticator
 	Limiter       middleware.RateLimiter
@@ -117,5 +118,12 @@ func registerAuthenticatedRoutes(v1 *gin.RouterGroup, opts Options) {
 	}
 	if opts.Messages != nil {
 		authed.GET("/conversations/:id/messages", opts.Messages.History)
+	}
+	if opts.Groups != nil {
+		authed.POST("/conversations/group", opts.Groups.Create)
+		authed.GET("/conversations/:id/members", opts.Groups.ListMembers)
+		authed.POST("/conversations/:id/members", opts.Groups.Invite)
+		authed.DELETE("/conversations/:id/members/:uid", opts.Groups.Remove)
+		authed.PATCH("/conversations/:id/members/:uid", opts.Groups.SetRole)
 	}
 }

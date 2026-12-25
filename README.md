@@ -61,4 +61,4 @@ ctest --test-dir client/qt/build -C Debug --output-on-failure
 
 ## 当前状态
 
-项目正在按 M0–M8 逐阶段开发，当前服务端已实现到 M5（在 M4 分布式路径上增加会话摘要、未读、单调送达/已读 ACK 与回执）；Qt 源码已加入 SQLite 连续游标和四种触发 SyncManager，但仍受 Qt 6 缺失阻塞。真实 Redis 进程与 Docker Compose 也尚未在本机运行。准确范围、测试命令与限制只记录在 [`docs/PROGRESS.md`](docs/PROGRESS.md)，接口见 [`docs/API.md`](docs/API.md)。
+项目正在按 M0–M8 逐阶段开发，当前服务端已实现到 M6（分布式消息/同步回执之外新增群创建、角色、邀请/移除与入群 seq 边界）；Qt 源码已加入 SQLite 连续游标、四种触发 SyncManager 和真实会话列表/发送入口，但仍受 Qt 6 缺失阻塞。真实 Redis 进程与 Docker Compose 也尚未在本机运行。准确范围、测试命令与限制只记录在 [`docs/PROGRESS.md`](docs/PROGRESS.md)，接口见 [`docs/API.md`](docs/API.md)。

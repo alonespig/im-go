@@ -127,6 +127,23 @@ func cleanupM2Users(t *testing.T, db *gorm.DB, userIDs ...uint64) {
 		Pluck("conversation_id", &conversationIDs).Error; err != nil {
 		t.Errorf("cleanup: 查询会话失败: %v", err)
 	}
+	var memberConversationIDs []uint64
+	if err := db.Table("conversation_members").
+		Where("user_id IN ?", userIDs).
+		Distinct("conversation_id").
+		Pluck("conversation_id", &memberConversationIDs).Error; err != nil {
+		t.Errorf("cleanup: 查询成员会话失败: %v", err)
+	}
+	seenConversation := make(map[uint64]bool, len(conversationIDs))
+	for _, id := range conversationIDs {
+		seenConversation[id] = true
+	}
+	for _, id := range memberConversationIDs {
+		if !seenConversation[id] {
+			seenConversation[id] = true
+			conversationIDs = append(conversationIDs, id)
+		}
+	}
 	if len(conversationIDs) > 0 {
 		if err := db.Exec("DELETE FROM message_outbox WHERE conversation_id IN ?", conversationIDs).Error; err != nil {
 			t.Errorf("cleanup: 删除 Outbox 失败: %v", err)
