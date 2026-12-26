@@ -136,7 +136,11 @@
   .danger { color: #9d3139; }
   .empty { display: grid; place-items: center; align-content: center; gap: 9px; min-height: 100px; padding: 18px; text-align: center; color: var(--muted); font-size: 13px; }
   .login-stage { height: 100%; display: grid; place-items: center; background: #f2f5f4; }
-  .login-window { width: 392px; border: 1px solid #cbd6d6; border-radius: 5px; overflow: hidden; background: #fff; }
+  .login-window { width: min(392px, 100%); border: 1px solid #cbd6d6; border-radius: 5px; overflow: hidden; background: #fff; }
+  .review[data-view="login"] .stage { grid-template-columns: minmax(0, 500px); }
+  .review[data-view="login"] .frame { width: 100%; }
+  .review[data-view="login"] .artboard { width: 100%; height: auto; zoom: 1; }
+  .review[data-view="login"] .login-stage { min-height: 500px; padding: 18px; }
   .login-content { padding: 26px 33px 29px; }
   .login-content h3 { margin-bottom: 20px; font-size: 21px; }
   .avatar-picker { display: flex; align-items: center; gap: 12px; margin-bottom: 17px; }
@@ -184,10 +188,10 @@
               <div class="avatar-picker" data-register hidden>
                 <div class="avatar-preview"><span id="avatar-placeholder" data-icon="contact" aria-hidden="true"></span><img id="avatar-image" alt="所选头像预览" hidden></div>
                 <div>
-                  <h4>头像 <span>（选填）</span></h4>
+                  <h4>个人头像 <span>（选填）</span></h4>
                   <div class="avatar-controls">
                     <input id="avatar-file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden disabled>
-                    <button class="action" id="choose-avatar" type="button" aria-describedby="avatar-help">选择图片</button>
+                    <button class="action" id="choose-avatar" type="button" aria-describedby="avatar-help">从本机选择头像</button>
                     <button class="quiet" id="remove-avatar" type="button" hidden>移除</button>
                   </div>
                   <p class="avatar-help" id="avatar-help" role="status">PNG、JPEG、GIF、WebP，最大 5 MiB</p>
@@ -437,6 +441,7 @@
       $('#group-history').innerHTML = selectedConversation === 0 ? $('#chat-history').innerHTML : histories.get(0) ?? initialHistory;
     }
     view = views.includes(next) ? next : 'overview';
+    review.dataset.view = view;
     review.classList.toggle('overview', view === 'overview');
     $$('.frame').forEach(frame => { frame.hidden = view !== 'overview' && frame.dataset.screen !== view; });
     $$('.review-nav button').forEach(button => button.setAttribute('aria-pressed', button.dataset.view === view));
@@ -462,7 +467,7 @@
     else avatarImage.removeAttribute('src');
     avatarImage.hidden = !url;
     $('#avatar-placeholder').hidden = Boolean(url);
-    $('#choose-avatar').textContent = url ? '更换图片' : '选择图片';
+    $('#choose-avatar').textContent = url ? '更换图片' : '从本机选择头像';
     $('#remove-avatar').hidden = !url;
     avatarHelp.textContent = message;
     avatarHelp.toggleAttribute('data-invalid', invalid);

@@ -66,11 +66,6 @@
   .connection[data-offline] { color: #f1d6a5; }
   .connection[data-offline]::before { background: #edbe72; }
   .avatar { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 5px; overflow: hidden; background: #dce8e2; color: #416358; }
-  .avatar[data-person] { background-image: url("qt-main-hifi-avatars.png"); background-repeat: no-repeat; background-size: 200% 200%; }
-  .avatar[data-person="lin"] { background-position: left top; }
-  .avatar[data-person="zhou"] { background-position: right top; }
-  .avatar[data-person="xu"] { background-position: left bottom; }
-  .avatar[data-person="chen"] { background-position: right bottom; }
   .avatar.team { background: #d3e7de; color: #286351; }
   .avatar.sand { background: #eee5d7; color: #785c35; }
   .avatar.slate { background: #dfe7ed; color: #475f75; }
@@ -197,7 +192,7 @@
   </div>
   <div class="app">
     <nav class="rail" aria-label="工作区">
-      <span class="avatar" data-person="zhou" title="周行"></span>
+      <span class="avatar slate" title="周行" data-icon="contact"></span>
       <button class="rail-action" id="chat-home" aria-label="消息" title="消息" aria-current="page" data-icon="chat"></button>
       <a class="rail-action" href="qt-workflows-draft.html#contacts" aria-label="联系人结构稿" title="联系人" data-icon="contact"></a>
       <a class="rail-action" href="qt-workflows-draft.html#group" aria-label="群聊结构稿" title="群聊" data-icon="group"></a>
@@ -269,16 +264,15 @@
   $$('[data-icon]').forEach(element => element.innerHTML = icon(element.dataset.icon));
 
   const persons = {
-    lin: { name: '林遥', photo: true }, zhou: { name: '周行', photo: true }, xu: { name: '许知', photo: true }, chen: { name: '陈默', photo: true },
+    lin: { name: '林遥', tone: 'team' }, zhou: { name: '周行', tone: 'slate' }, xu: { name: '许知', tone: 'sand' }, chen: { name: '陈默', tone: 'plum' },
     zhao: { name: '赵宁', tone: 'sand' }, shen: { name: '沈安', tone: 'slate' }, yu: { name: '于晴', tone: 'plum' }, jiang: { name: '江辰', tone: 'team' }
   };
   const members = [['lin', '群主'], ['zhou', '管理员 · 我'], ['xu', '成员'], ['chen', '成员'], ['zhao', '成员'], ['shen', '成员'], ['yu', '成员'], ['jiang', '成员']];
-  const photo = 'qt-main-hifi-photo.png';
   const rooms = [
     { id: 'studio', name: '北窗工作室', group: true, tone: 'team', time: '10:42', snippet: '许知：下午见，我会带上实物样板。', draft: '好，我也把现场要确认的几个点记下来。',
       messages: [
-        { person: 'lin', text: '窗边方案的样片到了，大家先看一下这个方向。', image: { src: photo, name: '窗边方案样片.png' } },
-        { person: 'zhou', text: '光线和材质都对了。下午评审就用这版，资料也发在这里吧。' },
+        { person: 'lin', text: '窗边方案的样板到了，下午评审可以一起过一下。' },
+        { person: 'zhou', text: '好，评审资料也发在这里吧，我先确认一下材料清单。' },
         { person: 'xu', file: { name: '空间提案 · 评审资料.pdf', size: '2.4 MB' } },
         { notice: '以下为新消息' },
         { person: 'xu', text: '下午见，我会带上实物样板。' }
@@ -290,7 +284,7 @@
     { id: 'review', name: '项目评审', group: true, tone: 'slate', time: '10:12', snippet: '陈默：会议室改到 305 了', unread: 4, messages: [{ person: 'chen', text: '会议室改到 305 了，时间照旧。' }] },
     { id: 'xu', name: '许知', person: 'xu', time: '09:48', snippet: '我把最终版放到群里了', messages: [{ person: 'xu', text: '我把最终版放到群里了，有改动再喊我。' }] },
     { id: 'chen', name: '陈默', person: 'chen', time: '昨天', snippet: '收到，谢谢。', messages: [{ person: 'chen', text: '收到，谢谢。' }] },
-    { id: 'material', name: '材料小组', group: true, tone: 'sand', time: '昨天', snippet: '于晴：[图片]', messages: [{ person: 'yu', image: { src: photo, name: '样板照片.png' } }] },
+    { id: 'material', name: '材料小组', group: true, tone: 'sand', time: '昨天', snippet: '于晴：样板清单已更新', messages: [{ person: 'yu', text: '样板清单已更新，评审前可以再确认一下。' }] },
     { id: 'zhao', name: '赵宁', person: 'zhao', time: '周二', snippet: '好的，下次现场见', messages: [{ person: 'zhao', text: '好的，下次现场见。' }] },
     { id: 'shen', name: '沈安', person: 'shen', time: '周一', snippet: '可以，这个版本没问题', messages: [{ person: 'shen', text: '可以，这个版本没问题。' }] }
   ];
@@ -310,9 +304,7 @@
   function avatar(person, tone) {
     if (!person) return `<span class="avatar ${tone || 'team'}" aria-hidden="true">${icon('group')}</span>`;
     const profile = persons[person];
-    return profile.photo
-      ? `<span class="avatar" data-person="${person}" aria-hidden="true"></span>`
-      : `<span class="avatar ${profile.tone}" aria-hidden="true">${icon('contact')}</span>`;
+    return `<span class="avatar ${profile.tone}" aria-hidden="true">${icon('contact')}</span>`;
   }
   function element(tag, className, text) {
     const node = document.createElement(tag);
