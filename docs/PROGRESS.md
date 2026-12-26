@@ -10,7 +10,7 @@
 | GCC (cgo) | 可用（需变通） | MSYS2 GCC 15.2.0，位于 `E:\Compile environment\msys64\mingw64\bin`（路径含空格） |
 | Git | 可用 | 2.47.1 |
 | CMake | 可用 | 4.0.1 |
-| Qt 6 | **缺失** | 本机仅发现 Qt 5.14.2（`D:\Workspaces\Qt5.14.2`）。规格固定使用 Qt 6，不降级使用 Qt 5；Qt 客户端构建与运行验收在找到/安装 Qt 6 前受阻 |
+| Qt 6 | **可用（2026-12-26 更新）** | 已通过 MSYS2 安装 Qt 6.10.0，位于 `E:\Compile environment\msys64\mingw64`；Qt Creator 与 SQLite 驱动可用，CMake 配置、客户端编译与 Qt Test 已通过 |
 | Docker | **不可用** | Docker daemon 未运行；Compose 部署验证受阻 |
 | MySQL | 二进制可用 | `E:\Compile environment\Mysql\mysql-8.0.43-winx64\bin`；本机 3306 的 root 密码未知，不窥探、不复用；后续集成测试使用独立 datadir + 独立端口（如 13306）隔离实例 |
 | Redis | 二进制可用 | `/d/Workspaces/redis`；本机 6379 已被占用，后续集成测试使用独立端口（如 16379） |
@@ -438,3 +438,13 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 - `docker compose -f deploy/compose.yaml config --quiet` 成功，说明 Compose YAML 语法可解析；`docker info` 因 daemon 命名管道不存在失败，未执行部署。
 - 最终状态：服务端 M7 后端可构建、可测试，核心事务与双 App 节点事件流已自动验证；Qt 6 编译/GUI、真实 Redis 7、真实 MinIO、Docker/Nginx 运行、独立 OS 进程故障演练、性能压测及客户端群/附件 UI 未完成。
 - 当前不应将项目标记为“功能完整”或“最终验收通过”。下一步优先在具备 Qt 6 + 真实 Redis + 自建隔离 MinIO + Docker daemon 的环境运行 M8 清单，修复实测问题后再关闭最终里程碑。
+
+---
+
+## 环境更新 — Qt 6.10.0 客户端实际构建
+
+- 通过 MSYS2 安装 `mingw-w64-x86_64-qt6-base`、`qt6-websockets`、`qt6-tools` 与 `qt-creator`；`qmake6 -v` 确认 Qt 6.10.0，SQLite 驱动 `qsqlite.dll` 可用。
+- 使用 MSYS2 GCC 15.2.0 与 MinGW Makefiles 配置 `client/qt/build-qt6` 成功；`cmake --build client/qt/build-qt6 -j 4` 成功生成 `goim_client.exe` 和 `goim_client_tests.exe`。
+- `ctest --test-dir client/qt/build-qt6 --output-on-failure`：1/1 通过，用时 0.86 秒。
+- 启动冒烟：`goim_client.exe --server http://127.0.0.1:8080` 运行 3 秒后仍存活，随后由验收脚本正常停止。
+- 仍未完成真实登录/注册/主窗鼠标键盘交互、截图、最小尺寸、视觉规范、完整群管理和附件 UI 验收；不能将构建通过等同于完整界面验收。

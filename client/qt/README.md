@@ -34,6 +34,8 @@ ctest --test-dir client/qt/build --output-on-failure
 .\client\qt\build\goim_client.exe --server http://127.0.0.1:8080
 ```
 
-## 当前验证限制
+## 当前验证结果
 
-本机只有 Qt 5.14.2，没有 `Qt6Config.cmake` 或 Qt 6 工具链。实际执行 CMake Configure 在选择 MinGW 编译器后明确失败于 `find_package(Qt6 REQUIRED ...)`；M5 新增代码也尚未完成编译、ctest 或真实界面交互验收，不能标记为已验证。安装 Qt 6 后应按上述命令重建并检查登录、注册、主窗、WebSocket、SQLite 游标、四触发同步和最小尺寸。
+2026-12-26 已通过 MSYS2 安装 Qt 6.10.0 与 Qt Creator。使用 MSYS2 GCC 15.2.0、MinGW Makefiles 配置 `client/qt/build-qt6` 成功；`goim_client.exe` 与 `goim_client_tests.exe` 均成功链接，`ctest` 1/1 通过，客户端完成 3 秒启动冒烟且进程保持运行。
+
+已验证范围是 CMake 配置、C++/Qt 编译、协议 Qt Test 和启动冒烟；登录/注册/主窗的真实鼠标键盘交互、最小尺寸和视觉截图验收仍待继续。

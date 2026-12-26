@@ -14,7 +14,7 @@
 | M2 好友申请、接受/拒绝/取消、好友列表、单聊事务 | 后端完成，真实 MySQL 并发测试通过 |
 | M3 消息事务、连续 seq、幂等、历史、WebSocket、慢连接保护 | 后端完成，并发 MySQL 与协议 loopback 测试通过 |
 | M4 Outbox Worker、Kafka、Redis route/PubSub、跨节点分发、Nginx/Compose 文件 | 后端完成；真实 Kafka + MySQL + Redis 兼容测试服务双 App 节点联调通过 |
-| M5 会话摘要、未读、delivered/read ACK、回执、Qt 四触发 SyncManager | 服务端完成并有真实 MySQL 测试；Qt 源码完成但未编译 |
+| M5 会话摘要、未读、delivered/read ACK、回执、Qt 四触发 SyncManager | 服务端完成并有真实 MySQL 测试；Qt 已随 Qt 6.10.0 成功编译并通过当前 Qt Test，真实 GUI 流程仍待验收 |
 | M6 群创建、角色、邀请/移除/退群、joined_seq 边界 | 后端完成，真实 MySQL 集成测试通过；Qt 群管理 UI 未完成 |
 | M7 MinIO SDK 封装、上传校验/SHA、补偿、消息绑定、鉴权下载 | 后端完成，内存对象存储与真实 MySQL 绑定测试通过；真实 MinIO 与 Qt 附件 UI 未完成 |
 | M8 全部故障演练、独立 OS 进程双节点、真实 Redis/MinIO/Docker/Qt 实测 | **未完成** |
@@ -71,7 +71,21 @@ Redis 路由/PubSub 另以 miniredis 执行：route 新旧 conn_id 所有权/TTL
 - `docker info`：失败，Docker Desktop Linux engine 命名管道不存在，daemon 未运行。
 - 因而未执行容器镜像构建、Compose 启动、Nginx 转发、跨容器节点通信或故障重启，不能宣称已部署。
 
-## 6. Qt 客户端状态
+## 6. Qt 客户端状态（已更新）
+
+2026-12-26 通过 MSYS2 安装 Qt 6.10.0、Qt Creator、WebSockets、SQL 与测试组件后，实际执行：
+
+```powershell
+cmake -S client/qt -B client/qt/build-qt6 -G "MinGW Makefiles" `
+  -DCMAKE_CXX_COMPILER="E:/Compile environment/msys64/mingw64/bin/g++.exe" `
+  -DCMAKE_PREFIX_PATH="E:/Compile environment/msys64/mingw64"
+cmake --build client/qt/build-qt6 -j 4
+ctest --test-dir client/qt/build-qt6 --output-on-failure
+```
+
+结果：配置成功、`goim_client.exe` 与 `goim_client_tests.exe` 编译链接成功，Qt Test 1/1 通过（0.86 秒）；客户端以 `--server http://127.0.0.1:8080` 启动后 3 秒仍正常运行。
+
+以下历史段落记录安装 Qt 6 前的阻塞情况，保留作为过程记录：
 
 已提交独立 CMake 工程与源码：登录/注册、HTTP、WebSocket、SQLite 四表及连续游标、pending 发送、消息确认、`SyncManager` 四种触发、会话列表和发送入口。
 
