@@ -14,6 +14,9 @@
 namespace {
 constexpr int kHorizontalMargin = 16;
 constexpr int kVerticalMargin = 7;
+constexpr int kAvatarSize = 32;
+constexpr int kAvatarGap = 8;
+constexpr int kSeparatorHeight = 20;
 constexpr int kBubblePadding = 10;
 constexpr int kMetaHeight = 18;
 constexpr int kMetaGap = 4;
@@ -139,9 +142,33 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
     const MessageKind kind = static_cast<MessageKind>(index.data(MessageModel::KindRole).toInt());
     result.attachment = kind == MessageKind::Image || kind == MessageKind::File;
     const int viewportWidth = option.rect.width() > 0 ? option.rect.width() : 640;
-    const int availableWidth = qMax(120, viewportWidth - 2 * kHorizontalMargin);
+    const QDateTime createdAt = index.data(MessageModel::CreatedAtRole).toDateTime().toLocalTime();
+    bool showSeparator = index.row() == 0 && createdAt.isValid();
+    if (index.row() > 0 && createdAt.isValid()) {
+        const QDateTime previous = index.model()->index(index.row() - 1, 0)
+                                       .data(MessageModel::CreatedAtRole).toDateTime().toLocalTime();
+        showSeparator = !previous.isValid() || previous.date() != createdAt.date()
+            || previous.secsTo(createdAt) >= 300 || previous.secsTo(createdAt) < 0;
+    }
+    int contentTop = option.rect.top() + kVerticalMargin;
+    if (showSeparator) {
+        const QDate today = QDate::currentDate();
+        if (createdAt.date() == today)
+            result.separatorText = QStringLiteral("今天 %1").arg(createdAt.toString(QStringLiteral("HH:mm")));
+        else if (createdAt.date() == today.addDays(-1))
+            result.separatorText = QStringLiteral("昨天 %1").arg(createdAt.toString(QStringLiteral("HH:mm")));
+        else
+            result.separatorText = createdAt.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+        result.separator = QRectF(option.rect.left() + kHorizontalMargin,
+                                  option.rect.top() + 4,
+                                  viewportWidth - 2 * kHorizontalMargin,
+                                  kSeparatorHeight);
+        contentTop = static_cast<int>(result.separator.bottom()) + 4;
+    }
+    const int availableWidth = qMax(100, viewportWidth - 2 * kHorizontalMargin
+                                             - kAvatarSize - kAvatarGap);
     const int maxBubbleWidth = qMax(104, qMin(availableWidth, qRound(availableWidth * 0.72)));
-    const int top = option.rect.top() + kVerticalMargin;
+    const int top = contentTop;
 
     if (result.attachment) {
         const int cardWidth = qMax(qMin(196, availableWidth), qMin(300, maxBubbleWidth + 36));
@@ -152,9 +179,12 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
         const int bubbleHeight = kBubblePadding + firstRowHeight + kAttachmentContentGap
             + progressHeight + kAttachmentContentGap + kActionHeight + kBubblePadding;
         const qreal x = result.outgoing
-            ? option.rect.right() - kHorizontalMargin - cardWidth
-            : option.rect.left() + kHorizontalMargin;
+            ? option.rect.right() - kHorizontalMargin - kAvatarSize - kAvatarGap - cardWidth
+            : option.rect.left() + kHorizontalMargin + kAvatarSize + kAvatarGap;
         result.bubble = QRectF(x, top, cardWidth, bubbleHeight);
+        result.avatar = result.outgoing
+            ? QRectF(option.rect.right() - kHorizontalMargin - kAvatarSize, top + 1, kAvatarSize, kAvatarSize)
+            : QRectF(option.rect.left() + kHorizontalMargin, top + 1, kAvatarSize, kAvatarSize);
         result.icon = QRectF(result.bubble.left() + kBubblePadding,
                              result.bubble.top() + kBubblePadding,
                              kAttachmentIconSize, kAttachmentIconSize);
@@ -172,7 +202,8 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
                                kActionWidth, kActionHeight);
         result.meta = QRectF(result.bubble.left(), result.bubble.bottom() + kMetaGap,
                              result.bubble.width(), kMetaHeight);
-        result.rowHeight = 2 * kVerticalMargin + bubbleHeight + kMetaGap + kMetaHeight;
+        result.rowHeight = top - option.rect.top() + bubbleHeight + kMetaGap + kMetaHeight
+            + kVerticalMargin;
         return result;
     }
 
@@ -187,15 +218,19 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
     const int bubbleWidth = qMin(maxBubbleWidth, contentWidth + 2 * kBubblePadding);
     const int bubbleHeight = textHeight + 2 * kBubblePadding;
     const qreal x = result.outgoing
-        ? option.rect.right() - kHorizontalMargin - bubbleWidth
-        : option.rect.left() + kHorizontalMargin;
+        ? option.rect.right() - kHorizontalMargin - kAvatarSize - kAvatarGap - bubbleWidth
+        : option.rect.left() + kHorizontalMargin + kAvatarSize + kAvatarGap;
     result.bubble = QRectF(x, top, bubbleWidth, bubbleHeight);
+    result.avatar = result.outgoing
+        ? QRectF(option.rect.right() - kHorizontalMargin - kAvatarSize, top + 1, kAvatarSize, kAvatarSize)
+        : QRectF(option.rect.left() + kHorizontalMargin, top + 1, kAvatarSize, kAvatarSize);
     result.content = QRectF(result.bubble.left() + kBubblePadding,
                             result.bubble.top() + kBubblePadding,
                             contentWidth, textHeight);
     result.meta = QRectF(result.bubble.left(), result.bubble.bottom() + kMetaGap,
                          result.bubble.width(), kMetaHeight);
-    result.rowHeight = 2 * kVerticalMargin + bubbleHeight + kMetaGap + kMetaHeight;
+    result.rowHeight = top - option.rect.top() + bubbleHeight + kMetaGap + kMetaHeight
+        + kVerticalMargin;
     return result;
 }
 
@@ -214,6 +249,32 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
 
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
+    if (!metrics.separator.isNull()) {
+        QFont separatorFont = option.font;
+        separatorFont.setPointSizeF(qMax(7.5, separatorFont.pointSizeF() - 1.0));
+        painter->setFont(separatorFont);
+        painter->setPen(QColor(QStringLiteral("#798593")));
+        painter->drawText(metrics.separator, Qt::AlignCenter, metrics.separatorText);
+        const int textWidth = QFontMetrics(separatorFont).horizontalAdvance(metrics.separatorText);
+        const qreal lineY = metrics.separator.center().y();
+        const qreal leftEnd = metrics.separator.center().x() - textWidth / 2.0 - 10;
+        const qreal rightStart = metrics.separator.center().x() + textWidth / 2.0 + 10;
+        painter->setPen(QColor(QStringLiteral("#E3E7EB")));
+        if (leftEnd > metrics.separator.left())
+            painter->drawLine(QPointF(metrics.separator.left(), lineY), QPointF(leftEnd, lineY));
+        if (rightStart < metrics.separator.right())
+            painter->drawLine(QPointF(rightStart, lineY), QPointF(metrics.separator.right(), lineY));
+    }
+
+    const int hue = static_cast<int>(qHash(index.data(MessageModel::SenderIdRole).toString()) % 360);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(QColor::fromHsv(hue, 62, 188));
+    painter->drawEllipse(metrics.avatar);
+    const QPointF avatarCenter = metrics.avatar.center();
+    painter->setBrush(QColor(255, 255, 255, 225));
+    painter->drawEllipse(QPointF(avatarCenter.x(), avatarCenter.y() - 4), 5, 5);
+    painter->drawEllipse(QPointF(avatarCenter.x(), avatarCenter.y() + 9), 9, 7);
+
     QColor background = metrics.outgoing ? QColor(QStringLiteral("#DCEBFA"))
                                          : QColor(QStringLiteral("#FFFFFF"));
     QColor border = metrics.outgoing ? QColor(QStringLiteral("#C5D8EF"))

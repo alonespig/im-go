@@ -1,5 +1,6 @@
 #include "ui/MainWindow.h"
 
+#include "models/ConversationFilterModel.h"
 #include "models/MessageModel.h"
 #include "models/ConversationModel.h"
 #include "ui/ConversationDelegate.h"
@@ -11,20 +12,74 @@
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QInputMethod>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListView>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QScrollArea>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+namespace {
+QIcon navigationIcon(const QString &kind)
+{
+    QPixmap pixmap(40, 40);
+    pixmap.setDevicePixelRatio(2.0);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    QPen pen(QColor(QStringLiteral("#536174")), 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    painter.setPen(pen);
+    painter.setBrush(Qt::NoBrush);
+    if (kind == QStringLiteral("消息")) {
+        painter.drawRoundedRect(QRectF(3, 4, 14, 10), 3, 3);
+        painter.drawLine(QPointF(6, 14), QPointF(5, 17));
+        painter.drawLine(QPointF(5, 17), QPointF(9, 14));
+        painter.drawLine(QPointF(6.5, 8), QPointF(13.5, 8));
+        painter.drawLine(QPointF(6.5, 11), QPointF(11.5, 11));
+    } else if (kind == QStringLiteral("联系人")) {
+        painter.drawEllipse(QRectF(7, 3, 6, 6));
+        painter.drawArc(QRectF(4, 9, 12, 9), 15 * 16, 150 * 16);
+    } else if (kind == QStringLiteral("群组")) {
+        painter.drawEllipse(QRectF(5, 4, 4.5, 4.5));
+        painter.drawEllipse(QRectF(10.5, 4, 4.5, 4.5));
+        painter.drawArc(QRectF(2.5, 9, 8, 7), 20 * 16, 140 * 16);
+        painter.drawArc(QRectF(9.5, 9, 8, 7), 20 * 16, 140 * 16);
+    } else if (kind == QStringLiteral("设置")) {
+        painter.drawEllipse(QRectF(6, 6, 8, 8));
+        painter.drawEllipse(QRectF(8.5, 8.5, 3, 3));
+        for (int angle = 0; angle < 360; angle += 45) {
+            painter.save();
+            painter.translate(10, 10);
+            painter.rotate(angle);
+            painter.drawLine(QPointF(0, -6), QPointF(0, -7.5));
+            painter.restore();
+        }
+    } else if (kind == QStringLiteral("退出")) {
+        painter.drawLine(QPointF(10, 3.5), QPointF(4, 3.5));
+        painter.drawLine(QPointF(4, 3.5), QPointF(4, 16.5));
+        painter.drawLine(QPointF(4, 16.5), QPointF(10, 16.5));
+        painter.drawLine(QPointF(8, 10), QPointF(17, 10));
+        painter.drawLine(QPointF(17, 10), QPointF(14, 7));
+        painter.drawLine(QPointF(17, 10), QPointF(14, 13));
+    }
+    painter.end();
+    return QIcon(pixmap);
+}
+}
 
 MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages, QWidget *parent)
     : QMainWindow(parent)
@@ -34,6 +89,8 @@ MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages,
     setWindowTitle(QStringLiteral("GoIM"));
     setMinimumSize(900, 600);
     resize(1100, 740);
+    m_conversationFilter = new ConversationFilterModel(this);
+    m_conversationFilter->setSourceModel(m_conversations);
 
     auto *central = new QWidget(this);
     central->setObjectName(QStringLiteral("mainSurface"));
@@ -96,7 +153,16 @@ QPushButton *MainWindow::createNavButton(const QString &text, const QString &hin
     button->setObjectName(QStringLiteral("navButton"));
     button->setCheckable(true);
     button->setToolTip(hint);
-    button->setFixedSize(52, 48);
+    button->setAccessibleName(text);
+    const QIcon icon = navigationIcon(text);
+    if (!icon.isNull()) {
+        button->setIcon(icon);
+        button->setIconSize(QSize(20, 20));
+        button->setText(QString());
+        button->setFixedSize(44, 44);
+    } else {
+        button->setFixedSize(52, 44);
+    }
     return button;
 }
 
@@ -133,6 +199,17 @@ QWidget *MainWindow::createNavigation()
     });
     layout->addStretch();
 
+    m_userLabel = new QLabel(QStringLiteral("未登录"), nav);
+    m_userLabel->setObjectName(QStringLiteral("navAccount"));
+    m_userLabel->setAlignment(Qt::AlignCenter);
+    m_userLabel->setWordWrap(true);
+    layout->addWidget(m_userLabel);
+    m_realtimeStatus = new QLabel(QStringLiteral("离线"), nav);
+    m_realtimeStatus->setObjectName(QStringLiteral("connectionStatus"));
+    m_realtimeStatus->setAlignment(Qt::AlignCenter);
+    layout->addWidget(m_realtimeStatus);
+    layout->addSpacing(4);
+
     auto *settings = createNavButton(QStringLiteral("设置"), QStringLiteral("打开设置"));
     settings->setCheckable(false);
     connect(settings, &QPushButton::clicked, this, &MainWindow::settingsRequested);
@@ -163,6 +240,21 @@ QWidget *MainWindow::createConversationPane()
     layout->addWidget(top);
     layout->addWidget(new QFrame(pane));
 
+    auto *search = new QLineEdit(pane);
+    search->setObjectName(QStringLiteral("conversationSearch"));
+    search->setPlaceholderText(QStringLiteral("搜索会话或摘要"));
+    search->setClearButtonEnabled(true);
+    search->setAccessibleName(QStringLiteral("搜索本地会话"));
+    auto *searchWrap = new QWidget(pane);
+    auto *searchLayout = new QHBoxLayout(searchWrap);
+    searchLayout->setContentsMargins(12, 0, 12, 8);
+    searchLayout->addWidget(search);
+    layout->addWidget(searchWrap);
+    connect(search, &QLineEdit::textChanged, this, [this](const QString &text) {
+        m_conversationFilter->setFilterText(text.trimmed());
+        updateEmptyState();
+    });
+
     m_conversationStack = new QStackedWidget(pane);
     m_emptyHint = new QLabel(QStringLiteral("暂无会话\n添加好友后可发起单聊"), m_conversationStack);
     m_emptyHint->setObjectName(QStringLiteral("emptyState"));
@@ -170,7 +262,7 @@ QWidget *MainWindow::createConversationPane()
     m_emptyHint->setWordWrap(true);
     m_conversationList = new QListView(m_conversationStack);
     m_conversationList->setObjectName(QStringLiteral("conversationList"));
-    m_conversationList->setModel(m_conversations);
+    m_conversationList->setModel(m_conversationFilter);
     m_conversationList->setItemDelegate(new ConversationDelegate(m_conversationList));
     m_conversationList->setMouseTracking(true);
     m_conversationList->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -200,17 +292,13 @@ QWidget *MainWindow::createChatPane()
     m_groupMembersButton = new QPushButton(QStringLiteral("群成员"), header);
     m_groupMembersButton->setObjectName(QStringLiteral("secondaryButton"));
     m_groupMembersButton->hide();
-    m_realtimeStatus = new QLabel(QStringLiteral("实时连接尚未建立"), header);
-    m_realtimeStatus->setObjectName(QStringLiteral("statusText"));
-    m_userLabel = new QLabel(header);
-    m_userLabel->setObjectName(QStringLiteral("userLabel"));
+    m_syncStatus = new QLabel(QStringLiteral("未同步"), header);
+    m_syncStatus->setObjectName(QStringLiteral("syncStatus"));
     headerLayout->addWidget(m_chatTitle);
     headerLayout->addSpacing(10);
     headerLayout->addWidget(m_groupMembersButton);
     headerLayout->addStretch();
-    headerLayout->addWidget(m_realtimeStatus);
-    headerLayout->addSpacing(16);
-    headerLayout->addWidget(m_userLabel);
+    headerLayout->addWidget(m_syncStatus);
     layout->addWidget(header);
 
     m_chatStack = new QStackedWidget(pane);
@@ -219,7 +307,7 @@ QWidget *MainWindow::createChatPane()
     auto *emptyTitle = new QLabel(QStringLiteral("选择一个会话开始聊天"), empty);
     emptyTitle->setObjectName(QStringLiteral("emptyState"));
     emptyTitle->setAlignment(Qt::AlignCenter);
-    auto *emptyText = new QLabel(QStringLiteral("消息将通过可靠同步保存到本机，再确认送达状态"), empty);
+    auto *emptyText = new QLabel(QStringLiteral("从左侧选择一个会话开始聊天"), empty);
     emptyText->setObjectName(QStringLiteral("mutedText"));
     emptyText->setAlignment(Qt::AlignCenter);
     emptyLayout->addStretch();
@@ -245,12 +333,15 @@ QWidget *MainWindow::createChatPane()
 
     auto *composer = new QFrame(pane);
     composer->setObjectName(QStringLiteral("composer"));
-    composer->setMinimumHeight(116);
+    composer->setMinimumHeight(132);
+    composer->setMaximumHeight(156);
     auto *composerLayout = new QVBoxLayout(composer);
     composerLayout->setContentsMargins(14, 10, 14, 10);
     composerLayout->setSpacing(8);
     m_composer = new QTextEdit(composer);
     m_composer->setAcceptRichText(false);
+    m_composer->setMinimumHeight(54);
+    m_composer->setMaximumHeight(96);
     m_composer->setPlaceholderText(QStringLiteral("选择会话后输入消息，Enter 发送，Shift+Enter 换行"));
     m_composer->setEnabled(false);
     auto *actions = new QHBoxLayout();
@@ -262,13 +353,13 @@ QWidget *MainWindow::createChatPane()
     m_uploadProgress->setFixedWidth(120);
     m_uploadProgress->setTextVisible(true);
     m_uploadProgress->hide();
-    auto *hint = new QLabel(QStringLiteral("输入内容会先保存在本机"), composer);
-    hint->setObjectName(QStringLiteral("mutedText"));
+    m_actionStatus = new QLabel(QStringLiteral("Enter 发送 · Shift+Enter 换行"), composer);
+    m_actionStatus->setObjectName(QStringLiteral("actionStatus"));
     m_sendButton = new QPushButton(QStringLiteral("发送"), composer);
     m_sendButton->setObjectName(QStringLiteral("primaryButton"));
     m_sendButton->setEnabled(false);
     actions->addWidget(m_attachButton);
-    actions->addWidget(hint);
+    actions->addWidget(m_actionStatus);
     actions->addStretch();
     actions->addWidget(m_uploadProgress);
     actions->addWidget(m_sendButton);
@@ -325,7 +416,29 @@ void MainWindow::setCurrentUser(const UserProfile &user)
 
 void MainWindow::setRealtimeStatus(const QString &status)
 {
+    setConnectionStatus(status);
+}
+
+void MainWindow::setConnectionStatus(const QString &status)
+{
+    if (!m_realtimeStatus)
+        return;
     m_realtimeStatus->setText(status);
+    m_realtimeStatus->setProperty("online", status == QStringLiteral("在线"));
+    m_realtimeStatus->style()->unpolish(m_realtimeStatus);
+    m_realtimeStatus->style()->polish(m_realtimeStatus);
+}
+
+void MainWindow::setSyncStatus(const QString &status)
+{
+    if (m_syncStatus)
+        m_syncStatus->setText(status);
+}
+
+void MainWindow::setActionStatus(const QString &status)
+{
+    if (m_actionStatus)
+        m_actionStatus->setText(status);
 }
 
 void MainWindow::setConversations(const QVector<ConversationSummary> &conversations)
@@ -335,11 +448,13 @@ void MainWindow::setConversations(const QVector<ConversationSummary> &conversati
     if (!selected.isEmpty()) {
         const int row = m_conversations->rowOf(selected);
         if (row >= 0) {
-            const QModelIndex index = m_conversations->index(row, 0);
-            m_conversationList->setCurrentIndex(index);
-            m_conversationList->scrollTo(index, QAbstractItemView::EnsureVisible);
-            m_selectedConversationType = m_conversations->data(
-                index, ConversationModel::TypeRole).toInt();
+            const QModelIndex sourceIndex = m_conversations->index(row, 0);
+            const QModelIndex proxyIndex = m_conversationFilter->mapFromSource(sourceIndex);
+            if (proxyIndex.isValid()) {
+                m_conversationList->setCurrentIndex(proxyIndex);
+                m_conversationList->scrollTo(proxyIndex, QAbstractItemView::EnsureVisible);
+            }
+            m_selectedConversationType = sourceIndex.data(ConversationModel::TypeRole).toInt();
         }
     }
     updateEmptyState();
@@ -402,6 +517,7 @@ void MainWindow::resetForAccountChange()
     m_attachButton->setEnabled(false);
     m_groupMembersButton->hide();
     m_chatTitle->setText(QStringLiteral("GoIM"));
+    m_syncStatus->setText(QStringLiteral("未同步"));
     m_chatStack->setCurrentIndex(0);
     m_conversationList->clearSelection();
     m_uploadProgress->hide();
@@ -437,7 +553,10 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 
 void MainWindow::updateEmptyState()
 {
-    const bool empty = m_conversations->rowCount() == 0;
+    const bool empty = m_conversationFilter->rowCount() == 0;
+    m_emptyHint->setText(m_conversations->rowCount() == 0
+                             ? QStringLiteral("还没有会话\n可从联系人发起聊天")
+                             : QStringLiteral("没有匹配的会话\n尝试修改搜索内容"));
     m_conversationStack->setCurrentIndex(empty ? 0 : 1);
 }
 

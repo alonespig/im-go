@@ -1,15 +1,19 @@
 #pragma once
 
 #include <QRectF>
+#include <QString>
 #include <QStyledItemDelegate>
 
 struct MessageLayout {
     QRectF bubble;
     QRectF content;
     QRectF icon;
+    QRectF avatar;
     QRectF action;
     QRectF progress;
     QRectF meta;
+    QRectF separator;
+    QString separatorText;
     bool outgoing = false;
     bool attachment = false;
     int rowHeight = 0;

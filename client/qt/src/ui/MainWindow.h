@@ -7,6 +7,7 @@
 #include <QVector>
 
 class ConversationModel;
+class ConversationFilterModel;
 class MessageModel;
 class MessageDelegate;
 class QLabel;
@@ -24,6 +25,9 @@ public:
 
     void setCurrentUser(const UserProfile &user);
     void setRealtimeStatus(const QString &status);
+    void setConnectionStatus(const QString &status);
+    void setSyncStatus(const QString &status);
+    void setActionStatus(const QString &status);
     void setConversations(const QVector<ConversationSummary> &conversations);
     QString selectedConversationId() const;
     void setUploadProgress(int percent);
@@ -69,9 +73,12 @@ private:
     MessageDelegate *m_messageDelegate = nullptr;
     QLabel *m_userLabel = nullptr;
     QLabel *m_realtimeStatus = nullptr;
+    QLabel *m_syncStatus = nullptr;
+    QLabel *m_actionStatus = nullptr;
     QLabel *m_chatTitle = nullptr;
     QLabel *m_emptyHint = nullptr;
     QListView *m_conversationList = nullptr;
+    ConversationFilterModel *m_conversationFilter = nullptr;
     QListView *m_messageList = nullptr;
     QStackedWidget *m_conversationStack = nullptr;
     QStackedWidget *m_chatStack = nullptr;

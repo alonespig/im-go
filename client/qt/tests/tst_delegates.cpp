@@ -33,7 +33,7 @@ private slots:
         MessageDelegate delegate;
         delegate.setCurrentUserId(QStringLiteral("1"));
         QStyleOptionViewItem option;
-        option.rect = QRect(0, 0, 560, 120);
+        option.rect = QRect(0, 0, 560, 200);
         option.font = QApplication::font();
         const MessageLayout layout = delegate.layoutFor(option, model.index(0));
 

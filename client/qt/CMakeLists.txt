@@ -38,6 +38,8 @@ set(GOIM_CLIENT_SOURCES
     src/controllers/SocialController.cpp
     src/models/ConversationModel.h
     src/models/ConversationModel.cpp
+    src/models/ConversationFilterModel.h
+    src/models/ConversationFilterModel.cpp
     src/models/MessageModel.h
     src/models/MessageModel.cpp
     src/ui/MessageDelegate.h
@@ -94,6 +96,8 @@ if (TARGET Qt6::Test)
         src/protocol/Types.h
         src/models/ConversationModel.h
         src/models/ConversationModel.cpp
+        src/models/ConversationFilterModel.h
+        src/models/ConversationFilterModel.cpp
         src/models/MessageModel.h
         src/models/MessageModel.cpp
     )
@@ -120,6 +124,32 @@ if (TARGET Qt6::Test)
     target_include_directories(goim_client_delegate_tests PRIVATE src)
     target_link_libraries(goim_client_delegate_tests PRIVATE Qt6::Test Qt6::Widgets)
     add_test(NAME goim_client_delegate_tests COMMAND goim_client_delegate_tests)
+
+    qt_add_executable(goim_client_window_tests
+        tests/tst_mainwindow.cpp
+        src/protocol/Protocol.h
+        src/protocol/Protocol.cpp
+        src/protocol/Types.h
+        src/models/ConversationFilterModel.h
+        src/models/ConversationFilterModel.cpp
+        src/models/ConversationModel.h
+        src/models/ConversationModel.cpp
+        src/models/MessageModel.h
+        src/models/MessageModel.cpp
+        src/ui/ConversationDelegate.h
+        src/ui/ConversationDelegate.cpp
+        src/ui/MessageDelegate.h
+        src/ui/MessageDelegate.cpp
+        src/ui/SettingsDialog.h
+        src/ui/SettingsDialog.cpp
+        src/ui/MainWindow.h
+        src/ui/MainWindow.cpp
+        resources/resources.qrc
+    )
+    set_target_properties(goim_client_window_tests PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
+    target_include_directories(goim_client_window_tests PRIVATE src)
+    target_link_libraries(goim_client_window_tests PRIVATE Qt6::Test Qt6::Widgets)
+    add_test(NAME goim_client_window_tests COMMAND goim_client_window_tests)
 
     qt_add_executable(goim_client_storage_tests
         tests/tst_storage.cpp

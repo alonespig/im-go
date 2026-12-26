@@ -91,7 +91,7 @@ int main(int argc, char *argv[])
     QObject::connect(&auth, &AuthController::busyChanged, &loginWindow, &LoginWindow::setBusy);
     QObject::connect(&chat, &ChatController::realtimeStatusChanged, &mainWindow, &MainWindow::setRealtimeStatus);
     QObject::connect(&sync, &SyncManager::conversationsUpdated, &mainWindow, &MainWindow::setConversations);
-    QObject::connect(&sync, &SyncManager::stateChanged, &mainWindow, &MainWindow::setRealtimeStatus);
+    QObject::connect(&sync, &SyncManager::stateChanged, &mainWindow, &MainWindow::setSyncStatus);
     QObject::connect(&realtime, &WsClient::ready, &sync, [&]() {
         if (firstRealtimeReady) {
             firstRealtimeReady = false;
@@ -100,11 +100,11 @@ int main(int argc, char *argv[])
         sync.syncAfterReconnect();
     });
     QObject::connect(&realtime, &WsClient::authenticationRequired, &auth, [&](const QString &) {
-        mainWindow.setRealtimeStatus(QStringLiteral("正在刷新登录会话"));
+        mainWindow.setConnectionStatus(QStringLiteral("正在刷新登录会话"));
         auth.refreshSession();
     });
     QObject::connect(&auth, &AuthController::sessionRefreshed, &mainWindow, [&]() {
-        mainWindow.setRealtimeStatus(QStringLiteral("正在重新连接"));
+        mainWindow.setConnectionStatus(QStringLiteral("正在重新连接"));
         chat.connectRealtime();
     });
     QObject::connect(&auth, &AuthController::sessionExpired, &mainWindow, [&](const QString &message) {
@@ -164,7 +164,7 @@ int main(int argc, char *argv[])
                          const QString &message, bool retryable) {
                          messages.updateState(senderId, clientMsgId,
                                               retryable ? MessageState::Pending : MessageState::Failed);
-                         mainWindow.setRealtimeStatus(message);
+                         mainWindow.setActionStatus(message);
                      });
     QObject::connect(&sync, &SyncManager::messagesStored, &mainWindow, [&](const QString &conversationId) {
         if (conversationId == mainWindow.selectedConversationId()) {
@@ -180,7 +180,7 @@ int main(int argc, char *argv[])
     QObject::connect(&chat, &ChatController::uploadFailed, &mainWindow,
                      [&](const QString &, const QString &message) {
                          mainWindow.setUploadProgress(-1);
-                         mainWindow.setRealtimeStatus(QStringLiteral("附件上传失败：%1").arg(message));
+                         mainWindow.setActionStatus(QStringLiteral("附件上传失败：%1").arg(message));
                      });
     QObject::connect(&mainWindow, &MainWindow::localFileRequested, &mainWindow, [](const QString &path) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(path));
@@ -198,17 +198,17 @@ int main(int argc, char *argv[])
                      });
     QObject::connect(&chat, &ChatController::downloadProgress, &mainWindow,
                      [&](const QString &, qint64 received, qint64 total) {
-                         mainWindow.setRealtimeStatus(
+                         mainWindow.setActionStatus(
                              total > 0 ? QStringLiteral("下载中 %1%").arg(received * 100 / total) : QStringLiteral("下载中"));
                      });
     QObject::connect(&chat, &ChatController::downloadFinished, &mainWindow,
                      [&](const QString &attachmentId, const QString &path) {
                          messages.updateAttachmentLocalPath(attachmentId, path);
-                         mainWindow.setRealtimeStatus(QStringLiteral("文件已保存，可点击文件卡片打开"));
+                         mainWindow.setActionStatus(QStringLiteral("文件已保存，可点击文件卡片打开"));
                      });
     QObject::connect(&chat, &ChatController::downloadFailed, &mainWindow,
                      [&](const QString &, const QString &message) {
-                         mainWindow.setRealtimeStatus(QStringLiteral("下载失败：%1").arg(message));
+                         mainWindow.setActionStatus(QStringLiteral("下载失败：%1").arg(message));
                      });
     QObject::connect(&mainWindow, &MainWindow::retryRequested, &chat, &ChatController::retryMessage);
     QObject::connect(&mainWindow, &MainWindow::retryRequested, &mainWindow, [&](const ChatMessage &message) {
@@ -276,7 +276,7 @@ int main(int argc, char *argv[])
             return;
         }
         mainWindow.setCurrentUser(session.tokens().user);
-        mainWindow.setRealtimeStatus(QStringLiteral("正在连接"));
+        mainWindow.setConnectionStatus(QStringLiteral("正在连接"));
         mainWindow.show();
         loginWindow.hide();
         sync.startForCurrentAccount();

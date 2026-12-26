@@ -1,3 +1,4 @@
+#include "models/ConversationFilterModel.h"
 #include "models/ConversationModel.h"
 #include "models/MessageModel.h"
 
@@ -177,6 +178,30 @@ private slots:
         QCOMPARE(model.index(model.rowOf(QStringLiteral("1")))
                      .data(ConversationModel::UnreadRole).toULongLong(),
                  quint64(0));
+    }
+
+    void filtersConversationsByLocalNameAndPreview()
+    {
+        ConversationModel source;
+        ConversationSummary first;
+        first.id = QStringLiteral("1");
+        first.peerName = QStringLiteral("Alice");
+        first.lastMessage = QStringLiteral("实验报告已整理");
+        ConversationSummary second = first;
+        second.id = QStringLiteral("2");
+        second.peerName = QStringLiteral("Bob");
+        second.lastMessage = QStringLiteral("明天讨论");
+        source.replace({first, second});
+
+        ConversationFilterModel proxy;
+        proxy.setSourceModel(&source);
+        proxy.setFilterText(QStringLiteral("报告"));
+        QCOMPARE(proxy.rowCount(), 1);
+        QCOMPARE(proxy.index(0, 0).data(ConversationModel::ConversationIdRole).toString(), QStringLiteral("1"));
+        proxy.setFilterText(QStringLiteral("bob"));
+        QCOMPARE(proxy.index(0, 0).data(ConversationModel::ConversationIdRole).toString(), QStringLiteral("2"));
+        proxy.setFilterText(QString());
+        QCOMPARE(proxy.rowCount(), 2);
     }
 };
 
