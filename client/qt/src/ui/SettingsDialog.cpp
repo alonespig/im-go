@@ -7,11 +7,15 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSettings>
+#include <QSlider>
 #include <QVBoxLayout>
 
 namespace {
 constexpr auto kSendModeKey = "ui/sendWithCtrlEnter";
 constexpr auto kConfirmLogoutKey = "ui/confirmLogout";
+constexpr auto kSendSoundKey = "sound/sendEnabled";
+constexpr auto kReceiveSoundKey = "sound/receiveEnabled";
+constexpr auto kSoundVolumeKey = "sound/volume";
 }
 
 SettingsDialog::SettingsDialog(QWidget *parent)
@@ -45,6 +49,23 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     form->addRow(QStringLiteral("账号"), m_confirmLogout);
     layout->addLayout(form);
 
+    auto *soundTitle = new QLabel(QStringLiteral("消息通知"), this);
+    soundTitle->setObjectName(QStringLiteral("dialogSectionTitle"));
+    layout->addWidget(soundTitle);
+    auto *soundForm = new QFormLayout;
+    m_sendSound = new QCheckBox(QStringLiteral("发送消息后播放轻提示音"), this);
+    m_sendSound->setChecked(sendSoundEnabled());
+    m_receiveSound = new QCheckBox(QStringLiteral("收到新消息时播放提示音"), this);
+    m_receiveSound->setChecked(receiveSoundEnabled());
+    m_soundVolume = new QSlider(Qt::Horizontal, this);
+    m_soundVolume->setRange(0, 100);
+    m_soundVolume->setValue(soundVolume());
+    m_soundVolume->setAccessibleName(QStringLiteral("提示音音量"));
+    soundForm->addRow(QStringLiteral("发送提示音"), m_sendSound);
+    soundForm->addRow(QStringLiteral("接收提示音"), m_receiveSound);
+    soundForm->addRow(QStringLiteral("音量"), m_soundVolume);
+    layout->addLayout(soundForm);
+
     auto *hint = new QLabel(
         QStringLiteral("设置仅保存在本机，不会同步到其他设备，也不会修改服务器消息状态。"), this);
     hint->setObjectName(QStringLiteral("mutedText"));
@@ -72,10 +93,28 @@ bool SettingsDialog::confirmLogout()
     return QSettings().value(QLatin1String(kConfirmLogoutKey), true).toBool();
 }
 
+bool SettingsDialog::sendSoundEnabled()
+{
+    return QSettings().value(QLatin1String(kSendSoundKey), true).toBool();
+}
+
+bool SettingsDialog::receiveSoundEnabled()
+{
+    return QSettings().value(QLatin1String(kReceiveSoundKey), true).toBool();
+}
+
+int SettingsDialog::soundVolume()
+{
+    return qBound(0, QSettings().value(QLatin1String(kSoundVolumeKey), 30).toInt(), 100);
+}
+
 void SettingsDialog::save()
 {
     QSettings settings;
     settings.setValue(QLatin1String(kSendModeKey), m_sendMode->currentIndex() == 1);
     settings.setValue(QLatin1String(kConfirmLogoutKey), m_confirmLogout->isChecked());
+    settings.setValue(QLatin1String(kSendSoundKey), m_sendSound->isChecked());
+    settings.setValue(QLatin1String(kReceiveSoundKey), m_receiveSound->isChecked());
+    settings.setValue(QLatin1String(kSoundVolumeKey), m_soundVolume->value());
     settings.sync();
 }

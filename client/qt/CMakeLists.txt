@@ -30,6 +30,8 @@ set(GOIM_CLIENT_SOURCES
     src/managers/SyncManager.cpp
     src/managers/ThumbnailManager.h
     src/managers/ThumbnailManager.cpp
+    src/managers/SoundManager.h
+    src/managers/SoundManager.cpp
     src/storage/LocalStore.h
     src/storage/LocalStore.cpp
     src/controllers/AuthController.h

@@ -4,6 +4,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QSlider;
 
 class SettingsDialog final : public QDialog {
 public:
@@ -11,10 +12,16 @@ public:
 
     static bool sendWithCtrlEnter();
     static bool confirmLogout();
+    static bool sendSoundEnabled();
+    static bool receiveSoundEnabled();
+    static int soundVolume();
 
 private:
     void save();
 
     QComboBox *m_sendMode = nullptr;
     QCheckBox *m_confirmLogout = nullptr;
+    QCheckBox *m_sendSound = nullptr;
+    QCheckBox *m_receiveSound = nullptr;
+    QSlider *m_soundVolume = nullptr;
 };

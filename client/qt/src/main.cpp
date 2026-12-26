@@ -2,6 +2,7 @@
 #include "controllers/ChatController.h"
 #include "controllers/SocialController.h"
 #include "managers/SessionManager.h"
+#include "managers/SoundManager.h"
 #include "managers/SyncManager.h"
 #include "managers/ThumbnailManager.h"
 #include "models/ConversationModel.h"
@@ -73,6 +74,7 @@ int main(int argc, char *argv[])
     SettingsDialog settingsDialog(&mainWindow);
     ImagePreviewDialog imagePreviewDialog(&mainWindow);
     ThumbnailManager thumbnails;
+    SoundManager sounds;
     bool firstRealtimeReady = true;
     auto prepareVisibleImages = [&]() {
         for (int row = 0; row < messages.rowCount(); ++row) {
@@ -160,6 +162,7 @@ int main(int argc, char *argv[])
         if (message.conversationId == mainWindow.selectedConversationId())
             messages.upsert(message);
         mainWindow.handleLocalMessageCreated(message);
+        sounds.playSent();
         const QString preview = messagePreview(message);
         mainWindow.updateConversationPreview(message.conversationId, preview, message.createdAt,
                                              0, message.seq);
@@ -179,6 +182,8 @@ int main(int argc, char *argv[])
                                              message.seq);
         if (inserted)
             acknowledgeConversation(message.conversationId, readingCurrent);
+        if (inserted && message.senderId != session.tokens().user.id)
+            sounds.playReceived();
         if (message.conversationId == mainWindow.selectedConversationId())
             prepareVisibleImages();
     });

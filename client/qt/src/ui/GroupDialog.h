@@ -38,7 +38,10 @@ private:
     QLineEdit *m_userSearch = nullptr;
     QListWidget *m_searchResults = nullptr;
     QListWidget *m_selectedMembers = nullptr;
-    QLineEdit *m_conversationId = nullptr;
-    QLineEdit *m_inviteUserId = nullptr;
+    QLabel *m_groupContext = nullptr;
+    QLineEdit *m_inviteSearch = nullptr;
+    QListWidget *m_inviteResults = nullptr;
     QListWidget *m_members = nullptr;
+    QString m_currentConversationId;
+    int m_selfRole = 0;
 };

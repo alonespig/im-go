@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QStyle>
 #include <QTabWidget>
@@ -126,46 +127,69 @@ QWidget *GroupDialog::createManagePage()
 {
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
-    auto *idRow = new QHBoxLayout();
-    m_conversationId = new QLineEdit(page);
-    m_conversationId->setPlaceholderText(QStringLiteral("群会话 ID"));
-    auto *load = new QPushButton(QStringLiteral("加载成员"), page);
-    load->setObjectName(QStringLiteral("secondaryButton"));
-    idRow->addWidget(m_conversationId, 1);
-    idRow->addWidget(load);
-    layout->addLayout(idRow);
+    m_groupContext = new QLabel(QStringLiteral("请从群聊窗口顶部的“群成员”进入"), page);
+    m_groupContext->setObjectName(QStringLiteral("mutedText"));
+    layout->addWidget(m_groupContext);
     m_members = new QListWidget(page);
+    m_members->setSelectionMode(QAbstractItemView::SingleSelection);
     layout->addWidget(m_members, 1);
     auto *inviteRow = new QHBoxLayout();
-    m_inviteUserId = new QLineEdit(page);
-    m_inviteUserId->setPlaceholderText(QStringLiteral("要邀请的用户 ID"));
-    auto *invite = new QPushButton(QStringLiteral("邀请"), page);
+    m_inviteSearch = new QLineEdit(page);
+    m_inviteSearch->setPlaceholderText(QStringLiteral("搜索昵称或用户名以邀请成员"));
+    auto *searchInvite = new QPushButton(QStringLiteral("搜索"), page);
+    searchInvite->setObjectName(QStringLiteral("secondaryButton"));
+    auto *invite = new QPushButton(QStringLiteral("邀请所选用户"), page);
     invite->setObjectName(QStringLiteral("secondaryButton"));
-    inviteRow->addWidget(m_inviteUserId, 1);
+    inviteRow->addWidget(m_inviteSearch, 1);
+    inviteRow->addWidget(searchInvite);
     inviteRow->addWidget(invite);
     layout->addLayout(inviteRow);
+    m_inviteResults = new QListWidget(page);
+    m_inviteResults->setMaximumHeight(110);
+    layout->addWidget(m_inviteResults);
     auto *actions = new QHBoxLayout();
     auto *promote = new QPushButton(QStringLiteral("设为管理员"), page);
     promote->setObjectName(QStringLiteral("secondaryButton"));
     auto *demote = new QPushButton(QStringLiteral("取消管理员"), page);
     demote->setObjectName(QStringLiteral("secondaryButton"));
-    auto *remove = new QPushButton(QStringLiteral("移除/退出"), page);
+    auto *remove = new QPushButton(QStringLiteral("移除成员"), page);
     remove->setObjectName(QStringLiteral("secondaryButton"));
+    auto *leave = new QPushButton(QStringLiteral("退出群聊"), page);
+    leave->setObjectName(QStringLiteral("secondaryButton"));
     actions->addWidget(promote);
     actions->addWidget(demote);
     actions->addStretch();
     actions->addWidget(remove);
+    actions->addWidget(leave);
     layout->addLayout(actions);
-    connect(load, &QPushButton::clicked, this, [this]() {
-        const QString id = m_conversationId->text().trimmed();
-        if (!id.isEmpty())
-            m_social->loadGroupMembers(id);
+    connect(m_members, &QListWidget::currentItemChanged, this,
+            [this, promote, demote, remove, leave](QListWidgetItem *item) {
+                const int role = item ? item->data(Qt::UserRole + 1).toInt() : -1;
+                const bool self = item && item->data(Qt::UserRole).toString() == m_session->tokens().user.id;
+                promote->setEnabled(item && role == 0 && m_selfRole == 2);
+                demote->setEnabled(item && role == 1 && m_selfRole == 2);
+                remove->setEnabled(item && !self
+                                   && (m_selfRole == 2 || (m_selfRole == 1 && role == 0)));
+                leave->setEnabled(m_selfRole != 2);
+            });
+    connect(searchInvite, &QPushButton::clicked, this, [this]() {
+        if (!m_inviteSearch->text().trimmed().isEmpty())
+            m_social->searchUsers(m_inviteSearch->text().trimmed());
     });
+    connect(m_inviteSearch, &QLineEdit::returnPressed, searchInvite, &QPushButton::click);
     connect(invite, &QPushButton::clicked, this, [this]() {
-        const QString conversationId = m_conversationId->text().trimmed();
-        const QString userId = m_inviteUserId->text().trimmed();
-        if (!conversationId.isEmpty() && !userId.isEmpty())
-            m_social->inviteGroupMembers(conversationId, QStringList{userId});
+        if (m_currentConversationId.isEmpty()) {
+            setStatus(QStringLiteral("请先从群聊顶部打开成员管理"), true);
+            return;
+        }
+        QStringList userIds;
+        const QList<QListWidgetItem *> selected = m_inviteResults->selectedItems();
+        for (QListWidgetItem *item : selected)
+            userIds.append(item->data(Qt::UserRole).toString());
+        if (userIds.isEmpty())
+            setStatus(QStringLiteral("请先搜索并选择要邀请的用户"), true);
+        else
+            m_social->inviteGroupMembers(m_currentConversationId, userIds);
     });
     auto selectedUser = [this]() {
         QListWidgetItem *item = m_members->currentItem();
@@ -173,31 +197,51 @@ QWidget *GroupDialog::createManagePage()
     };
     connect(promote, &QPushButton::clicked, this, [this, selectedUser]() {
         const QString userId = selectedUser();
-        if (!userId.isEmpty())
-            m_social->setGroupMemberRole(m_conversationId->text().trimmed(), userId, 1);
+        if (!userId.isEmpty() && !m_currentConversationId.isEmpty())
+            m_social->setGroupMemberRole(m_currentConversationId, userId, 1);
     });
     connect(demote, &QPushButton::clicked, this, [this, selectedUser]() {
         const QString userId = selectedUser();
-        if (!userId.isEmpty())
-            m_social->setGroupMemberRole(m_conversationId->text().trimmed(), userId, 0);
+        if (!userId.isEmpty() && !m_currentConversationId.isEmpty())
+            m_social->setGroupMemberRole(m_currentConversationId, userId, 0);
     });
     connect(remove, &QPushButton::clicked, this, [this, selectedUser]() {
-        const QString conversationId = m_conversationId->text().trimmed();
-        QString userId = selectedUser();
-        if (userId.isEmpty())
-            userId = m_session->tokens().user.id;
-        if (!conversationId.isEmpty() && !userId.isEmpty()) {
-            m_social->removeGroupMember(conversationId, userId);
-            if (userId == m_session->tokens().user.id)
-                emit conversationChanged(QString());
+        const QString userId = selectedUser();
+        if (userId.isEmpty() || m_currentConversationId.isEmpty()) {
+            setStatus(QStringLiteral("请先选择要移除的成员"), true);
+            return;
         }
+        if (userId == m_session->tokens().user.id) {
+            setStatus(QStringLiteral("退出自己请使用“退出群聊”"), true);
+            return;
+        }
+        QListWidgetItem *item = m_members->currentItem();
+        if (QMessageBox::question(this, QStringLiteral("移除成员"),
+                                  QStringLiteral("确定将 %1 移出当前群聊吗？").arg(item ? item->text() : QStringLiteral("该成员")),
+                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes)
+            m_social->removeGroupMember(m_currentConversationId, userId);
+    });
+    connect(leave, &QPushButton::clicked, this, [this]() {
+        if (m_currentConversationId.isEmpty())
+            return;
+        if (QMessageBox::question(this, QStringLiteral("退出群聊"),
+                                  QStringLiteral("确定退出当前群聊吗？退出后将不能查看后续消息。"),
+                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+            return;
+        const QString conversationId = m_currentConversationId;
+        m_social->removeGroupMember(conversationId, m_session->tokens().user.id);
+        m_currentConversationId.clear();
+        emit conversationChanged(QString());
     });
     return page;
 }
 
 void GroupDialog::manageConversation(const QString &conversationId)
 {
-    m_conversationId->setText(conversationId);
+    m_currentConversationId = conversationId;
+    m_groupContext->setText(QStringLiteral("正在查看当前群聊成员"));
+    m_inviteResults->clear();
+    m_inviteSearch->clear();
     m_tabs->setCurrentIndex(1);
     if (!conversationId.isEmpty())
         m_social->loadGroupMembers(conversationId);
@@ -232,26 +276,35 @@ void GroupDialog::updateSearchResults(const QVector<UserProfile> &users)
 {
     if (!isVisible())
         return;
-    m_searchResults->clear();
+    QListWidget *target = m_tabs->currentIndex() == 0 ? m_searchResults : m_inviteResults;
+    target->clear();
     for (const UserProfile &user : users) {
-        auto *item = new QListWidgetItem(userLabel(user), m_searchResults);
+        auto *item = new QListWidgetItem(userLabel(user), target);
         item->setData(Qt::UserRole, user.id);
     }
-    setStatus(users.isEmpty() ? QStringLiteral("未找到匹配用户") : QStringLiteral("选择用户后点击添加"));
+    setStatus(users.isEmpty() ? QStringLiteral("未找到匹配用户")
+                              : m_tabs->currentIndex() == 0
+                                  ? QStringLiteral("选择用户后点击添加")
+                                  : QStringLiteral("选择一个或多个用户后点击邀请"));
 }
 
 void GroupDialog::updateMembers(const QString &conversationId, const QVector<GroupMemberItem> &members)
 {
-    if (conversationId != m_conversationId->text().trimmed())
+    if (conversationId != m_currentConversationId)
         return;
     m_members->clear();
+    m_selfRole = 0;
     for (const GroupMemberItem &member : members) {
         const QString name = member.nickname.isEmpty() ? member.username : member.nickname;
         const QString self = member.userId == m_session->tokens().user.id ? QStringLiteral("（我）") : QString();
         auto *item = new QListWidgetItem(
-            QStringLiteral("%1%2  ·  %3  ·  %4").arg(name, self, roleLabel(member.role), member.userId),
+            QStringLiteral("%1%2  ·  %3  ·  @%4").arg(name, self, roleLabel(member.role), member.username),
             m_members);
         item->setData(Qt::UserRole, member.userId);
+        item->setData(Qt::UserRole + 1, member.role);
+        if (member.userId == m_session->tokens().user.id)
+            m_selfRole = member.role;
     }
-    setStatus(QStringLiteral("群聊共有 %1 名当前成员").arg(members.size()));
+    m_groupContext->setText(QStringLiteral("当前群聊共有 %1 名成员").arg(members.size()));
+    setStatus(QStringLiteral("选择成员后可执行与其角色相符的管理操作"));
 }
