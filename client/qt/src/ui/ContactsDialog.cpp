@@ -334,14 +334,11 @@ QWidget *ContactsDialog::createProfilePage()
     fields->setHorizontalSpacing(32);
     fields->setVerticalSpacing(16);
     fields->setColumnStretch(1, 1);
-    m_userId = label({}, "profileId");
     m_created = label({}, "profileDate");
     m_createdLabel = label(QStringLiteral("注册时间"), "profileField");
-    fields->addWidget(label(QStringLiteral("用户 ID"), "profileField"), 0, 0);
-    fields->addWidget(m_userId, 0, 1);
-    fields->addWidget(m_createdLabel, 1, 0);
-    fields->addWidget(m_created, 1, 1);
-    for (auto *value : {m_name, m_username, m_userId, m_created})
+    fields->addWidget(m_createdLabel, 0, 0);
+    fields->addWidget(m_created, 0, 1);
+    for (auto *value : {m_name, m_username, m_created})
         value->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     body->addLayout(fields);
     body->addSpacing(6);
@@ -466,7 +463,6 @@ void ContactsDialog::reset()
     m_photo->clear();
     m_name->clear();
     m_username->clear();
-    m_userId->clear();
     m_created->clear();
     m_pages->setCurrentWidget(m_inbox);
     m_newFriends->setChecked(true);
@@ -533,7 +529,6 @@ void ContactsDialog::showProfile(QListWidgetItem *item)
     setPhoto(m_photo, user.avatarPath);
     m_name->setText(displayName(user));
     m_username->setText("@" + user.username);
-    m_userId->setText(user.id);
     m_createdLabel->setVisible(user.createdAt.isValid());
     m_created->setVisible(user.createdAt.isValid());
     m_created->setText(user.createdAt.toLocalTime().toString(QStringLiteral("yyyy 年 M 月 d 日")));

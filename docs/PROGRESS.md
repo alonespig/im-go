@@ -878,3 +878,9 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 目录使用现有会话模型和成员接口，切换群聊后忽略其他群的成员响应，退出账号时清理选择和资料。没有修改服务端和协议。
 - `cmake --build client/qt/build-contacts -j 4` 成功。初次预览路径缺少扩展名，修正后发现旧测试会找到隐藏的群聊搜索框，已将定位范围限定到消息栏。用测试照片运行 `goim_client_window_tests.exe` 7/7 通过，检查了 1060×680 和 900×600 两种窗口截图及选中色。执行 `ctest --test-dir client/qt/build-contacts --output-on-failure` 7/7 通过。
 - 验证覆盖空列表、过滤单聊、群名搜索、成员加载重试、创建后选中、切换及移除群聊、管理入口、聊天跳转和退出清理。未在真实库创建群聊。
+
+### 2026-12-27 · 导航未读角标、发送键与设置资料
+
+- 消息入口显示所有会话未读总数，已读、移除会话或退出后同步更新。好友申请每 2 秒复核，恢复前台和 WebSocket 就绪时主动查询。会话选中背景贴边，圆角 2 px。
+- 固定 Enter 发送、Shift+Enter 换行，用输入法预编辑事件保护中文候选操作。去掉快捷键选项和常驻提示。设置页显示本人真实头像，资料页隐藏用户及群 ID。
+- `cmake --build client/qt/build-contacts -j 4`、`goim_client_window_tests.exe` 和 `ctest --test-dir client/qt/build-contacts --output-on-failure` 通过，CTest 7/7。检查原生窗口测试截图和模拟请求，未用真实账号互发验证。

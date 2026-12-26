@@ -1,7 +1,7 @@
 #include "ui/SettingsDialog.h"
 
+#include "ui/Avatar.h"
 #include <QCheckBox>
-#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -12,7 +12,6 @@
 #include <QVBoxLayout>
 
 namespace {
-constexpr auto kSendModeKey = "ui/sendWithCtrlEnter";
 constexpr auto kConfirmLogoutKey = "ui/confirmLogout";
 constexpr auto kSendSoundKey = "sound/sendEnabled";
 constexpr auto kReceiveSoundKey = "sound/receiveEnabled";
@@ -29,25 +28,20 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(20, 18, 20, 18);
     layout->setSpacing(14);
-    auto *title = new QLabel(QStringLiteral("输入与退出"), this);
+    auto *title = new QLabel(QStringLiteral("个人设置"), this);
     title->setObjectName(QStringLiteral("dialogSectionTitle"));
     layout->addWidget(title);
 
     auto *form = new QFormLayout;
     form->setHorizontalSpacing(18);
     form->setVerticalSpacing(12);
-    m_sendMode = new QComboBox(this);
-    m_sendMode->setObjectName(QStringLiteral("settingsSendMode"));
-    m_sendMode->addItem(QStringLiteral("Enter 发送（Shift+Enter 换行）"));
-    m_sendMode->addItem(QStringLiteral("Ctrl+Enter 发送（Enter 换行）"));
-    m_sendMode->setCurrentIndex(sendWithCtrlEnter() ? 1 : 0);
-    m_sendMode->setAccessibleName(QStringLiteral("消息发送快捷键"));
-    form->addRow(QStringLiteral("发送消息"), m_sendMode);
-
-    m_confirmLogout = new QCheckBox(QStringLiteral("退出登录前显示确认"), this);
-    m_confirmLogout->setObjectName(QStringLiteral("settingsConfirmLogout"));
-    m_confirmLogout->setChecked(confirmLogout());
-    form->addRow(QStringLiteral("账号"), m_confirmLogout);
+    auto *avatarRow = new QHBoxLayout;
+    avatarRow->setSpacing(16);
+    m_avatar = new QLabel(this);
+    m_avatar->setObjectName("settingsAvatar");
+    m_avatar->setFixedSize(64, 64);
+    m_avatar->hide();
+    avatarRow->addWidget(m_avatar);
     auto *avatarButton = new QPushButton(QStringLiteral("更换头像…"), this);
     avatarButton->setObjectName(QStringLiteral("secondaryButton"));
     connect(avatarButton, &QPushButton::clicked, this, [this]() {
@@ -57,7 +51,14 @@ SettingsDialog::SettingsDialog(QWidget *parent)
         if (!path.isEmpty())
             emit avatarUploadRequested(path);
     });
-    form->addRow(QStringLiteral("个人头像"), avatarButton);
+    avatarRow->addWidget(avatarButton);
+    avatarRow->addStretch();
+    form->addRow(QStringLiteral("个人头像"), avatarRow);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_confirmLogout = new QCheckBox(QStringLiteral("退出登录前显示确认"), this);
+    m_confirmLogout->setObjectName(QStringLiteral("settingsConfirmLogout"));
+    m_confirmLogout->setChecked(confirmLogout());
+    form->addRow(QStringLiteral("账号"), m_confirmLogout);
     layout->addLayout(form);
 
     auto *soundTitle = new QLabel(QStringLiteral("消息通知"), this);
@@ -78,7 +79,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     layout->addLayout(soundForm);
 
     auto *hint = new QLabel(
-        QStringLiteral("快捷键与通知设置仅保存在本机。"), this);
+        QStringLiteral("退出确认和通知设置仅保存在本机。"), this);
     hint->setObjectName(QStringLiteral("mutedText"));
     hint->setWordWrap(true);
     layout->addWidget(hint);
@@ -97,9 +98,11 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     layout->addWidget(buttons);
 }
 
-bool SettingsDialog::sendWithCtrlEnter()
+void SettingsDialog::setAvatar(const QString &path)
 {
-    return QSettings().value(QLatin1String(kSendModeKey), false).toBool();
+    const auto photo = Avatar::pixmap(64, path);
+    m_avatar->setPixmap(photo);
+    m_avatar->setVisible(!photo.isNull());
 }
 
 bool SettingsDialog::confirmLogout()
@@ -125,7 +128,6 @@ int SettingsDialog::soundVolume()
 void SettingsDialog::save()
 {
     QSettings settings;
-    settings.setValue(QLatin1String(kSendModeKey), m_sendMode->currentIndex() == 1);
     settings.setValue(QLatin1String(kConfirmLogoutKey), m_confirmLogout->isChecked());
     settings.setValue(QLatin1String(kSendSoundKey), m_sendSound->isChecked());
     settings.setValue(QLatin1String(kReceiveSoundKey), m_receiveSound->isChecked());

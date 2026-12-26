@@ -47,7 +47,7 @@ SocialController::SocialController(HttpClient *http, SessionManager *session, QO
     , m_http(http)
     , m_session(session)
 {
-    m_pendingTimer.setInterval(5000);
+    m_pendingTimer.setInterval(2000);
     connect(&m_pendingTimer, &QTimer::timeout, this, &SocialController::refreshPendingCount);
     connect(session, &SessionManager::sessionChanged, this, [this]() {
         if (m_session->isAuthenticated()) {
@@ -68,6 +68,8 @@ SocialController::SocialController(HttpClient *http, SessionManager *session, QO
             emit contactsReset();
         }
     });
+    if (session->isAuthenticated())
+        m_pendingTimer.start();
 }
 
 void SocialController::setPendingCount(int count)

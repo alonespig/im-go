@@ -9,7 +9,6 @@
 #include "models/ConversationModel.h"
 #include "ui/ConversationDelegate.h"
 #include "ui/MessageDelegate.h"
-#include "ui/SettingsDialog.h"
 
 #include <QButtonGroup>
 #include <QFileDialog>
@@ -17,7 +16,7 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
-#include <QInputMethod>
+#include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -161,8 +160,7 @@ void MainWindow::showConversation(const QModelIndex &index)
     updateChatHeader();
     if (m_selectedConversationType == 2)
         emit memberListRequested(m_selectedConversationId);
-    setActionStatus(SettingsDialog::sendWithCtrlEnter() ? QStringLiteral("Ctrl+Enter 发送 · Enter 换行")
-                                                       : QStringLiteral("Enter 发送 · Shift+Enter 换行"));
+    setActionStatus({});
     m_imageButton->setEnabled(true);
     m_groupMembersButton->setVisible(m_selectedConversationType == 2);
     m_composer->setEnabled(!m_selectedConversationId.isEmpty());
@@ -216,6 +214,22 @@ QWidget *MainWindow::createNavigation()
     auto *group = new QButtonGroup(nav);
     group->setExclusive(true);
     m_messagesNav = createNavButton(QStringLiteral("消息"), QStringLiteral("chat"), true);
+    m_messageBadge = new RequestBadge(m_messagesNav, Qt::AlignTop, true);
+    const auto refreshUnread = [this]() {
+        quint64 total = 0;
+        for (int row = 0; row < m_conversations->rowCount(); ++row)
+            total += m_conversations->index(row).data(ConversationModel::UnreadRole).toULongLong();
+        m_messageBadge->setCount(total);
+    };
+    connect(m_conversations, &QAbstractItemModel::dataChanged, this,
+            [refreshUnread](const QModelIndex &, const QModelIndex &, const QList<int> &roles) {
+        if (roles.isEmpty() || roles.contains(ConversationModel::UnreadRole))
+            refreshUnread();
+    });
+    connect(m_conversations, &QAbstractItemModel::rowsInserted, this, refreshUnread);
+    connect(m_conversations, &QAbstractItemModel::rowsRemoved, this, refreshUnread);
+    connect(m_conversations, &QAbstractItemModel::modelReset, this, refreshUnread);
+    refreshUnread();
     m_contactsNav = createNavButton(QStringLiteral("联系人"), QStringLiteral("contact_card"), true);
     m_requestBadge = new RequestBadge(m_contactsNav, Qt::AlignTop);
     auto *groups = createNavButton(QStringLiteral("群聊"), QStringLiteral("people_team"), true);
@@ -226,9 +240,12 @@ QWidget *MainWindow::createNavigation()
     for (auto *button : {m_messagesNav, m_contactsNav, groups})
         layout->addWidget(button, 0, Qt::AlignHCenter);
     connect(group, &QButtonGroup::idClicked, this, [this](int id) {
-        if (id == 0)
+        if (id == 0) {
+            const bool returning = m_contentStack->currentIndex() != 0;
             showConversationWorkspace();
-        else if (id == 1)
+            if (returning && !m_selectedConversationId.isEmpty())
+                emit conversationSelected(m_selectedConversationId);
+        } else if (id == 1)
             emit contactsRequested();
         else if (id == 2) {
             m_contentStack->setCurrentWidget(m_groupDirectory);
@@ -447,7 +464,7 @@ QWidget *MainWindow::createChatPane()
     m_uploadProgress->setFixedWidth(120);
     m_uploadProgress->setTextVisible(true);
     m_uploadProgress->hide();
-    m_actionStatus = new QLabel(QStringLiteral("Enter 发送 · Shift+Enter 换行"), composer);
+    m_actionStatus = new QLabel(composer);
     m_actionStatus->setTextFormat(Qt::PlainText);
     m_actionStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_actionStatus->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -857,17 +874,16 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         m_memberPanel->hide();
         positionMemberPanel();
     }
+    if (watched == m_composer && event->type() == QEvent::InputMethod)
+        m_preediting = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+    if (watched == m_composer && event->type() == QEvent::FocusOut)
+        m_preediting = false;
     if (watched == m_composer && event->type() == QEvent::KeyPress) {
         auto *keyEvent = static_cast<QKeyEvent *>(event);
         const bool isReturn = keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter;
-        const bool composing = QGuiApplication::inputMethod()
-            && QGuiApplication::inputMethod()->isVisible();
-        const bool ctrlEnterMode = SettingsDialog::sendWithCtrlEnter();
-        const bool shouldSend = ctrlEnterMode
-            ? isReturn && (keyEvent->modifiers() & Qt::ControlModifier)
-            : isReturn && !(keyEvent->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier));
-        if (shouldSend && !composing) {
-            submitComposer();
+        if (isReturn && !m_preediting && !(keyEvent->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier))) {
+            if (!keyEvent->isAutoRepeat())
+                submitComposer();
             return true;
         }
     }

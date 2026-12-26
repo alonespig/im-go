@@ -48,7 +48,6 @@ private:
     QLabel *m_empty;
     QLabel *m_photo;
     QLabel *m_name;
-    QLabel *m_number;
     QLabel *m_memberTitle;
     QListWidget *m_members;
     QPushButton *m_retry;

@@ -44,12 +44,12 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     painter->save();
     painter->setClipRect(option.rect, Qt::IntersectClip);
     painter->setRenderHint(QPainter::Antialiasing, true);
-    const QRect row = option.rect.adjusted(8, 0, -8, -1);
+    const QRect row = option.rect.adjusted(0, 0, 0, -1);
     const bool selected = option.state & QStyle::State_Selected;
     if (selected || (option.state & QStyle::State_MouseOver)) {
         painter->setPen(Qt::NoPen);
         painter->setBrush(selected ? Theme::selection : Theme::hover);
-        painter->drawRoundedRect(row, 4, 4);
+        painter->drawRoundedRect(row, 2, 2);
         if (selected) {
             painter->setBrush(Theme::accent);
             painter->drawRoundedRect(QRect(row.left(), row.top() + 19, 3, 28), 1.5, 1.5);
@@ -59,14 +59,14 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     const QString preview = index.data(ConversationModel::PreviewRole).toString();
     const quint64 unread = index.data(ConversationModel::UnreadRole).toULongLong();
 
-    const QRect avatar(row.left() + 11, row.top() + 12, 42, 42);
+    const QRect avatar(row.left() + 14, row.top() + 12, 42, 42);
     const QPixmap image = index.data(ConversationModel::TypeRole).toInt() == 2
         ? Avatar::groupPixmap(avatar.width(), index.data(ConversationModel::GroupAvatarPathsRole).toStringList())
         : Avatar::pixmap(avatar.width(), index.data(ConversationModel::AvatarPathRole).toString());
     if (!image.isNull())
         painter->drawPixmap(avatar.topLeft(), image);
     const int textLeft = image.isNull() ? avatar.left() + 3 : avatar.right() + 11;
-    const int right = row.right() - 12;
+    const int right = row.right() - 14;
     const QDateTime time = index.data(ConversationModel::LastTimeRole).toDateTime();
     const QString timeText = displayTime(time);
     QFont metaFont = option.font;

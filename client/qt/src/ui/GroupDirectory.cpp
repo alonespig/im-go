@@ -157,11 +157,8 @@ QWidget *GroupDirectory::createProfile()
     m_name = label("profileName");
     m_name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_name->setWordWrap(true);
-    m_number = label("profileUsername");
     names->addWidget(m_name);
-    names->addWidget(m_number);
-    for (auto *value : {m_name, m_number})
-        value->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    m_name->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     profile->addLayout(names, 1);
     auto *chat = new QPushButton(Theme::icon("chat_24_regular", 18, Theme::surface), QStringLiteral("发消息"));
     chat->setObjectName("primaryButton");
@@ -234,7 +231,6 @@ void GroupDirectory::updateProfile()
 {
     const auto index = m_list->currentIndex();
     m_name->setText(index.data().toString());
-    m_number->setText(QStringLiteral("群 ID  %1").arg(m_selected));
     const auto photo = Avatar::groupPixmap(76, index.data(ConversationModel::GroupAvatarPathsRole).toStringList());
     m_photo->setPixmap(photo);
     m_photo->setVisible(!photo.isNull());
@@ -298,6 +294,5 @@ void GroupDirectory::reset()
     m_members->clear();
     m_photo->clear();
     m_name->clear();
-    m_number->clear();
     m_details->setCurrentWidget(m_empty);
 }

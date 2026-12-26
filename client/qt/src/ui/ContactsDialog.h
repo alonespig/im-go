@@ -65,7 +65,6 @@ private:
     QLabel *m_photo;
     QLabel *m_name;
     QLabel *m_username;
-    QLabel *m_userId;
     QLabel *m_created;
     QLabel *m_createdLabel;
     QString m_selectedId;

@@ -138,8 +138,10 @@ int main(int argc, char *argv[])
                      });
     QObject::connect(&avatars, &AvatarManager::ready, &mainWindow,
                      [&](const QString &userId, const QString &path) {
-                         if (userId == session.tokens().user.id)
+                         if (userId == session.tokens().user.id) {
                              mainWindow.setCurrentUserAvatar(path);
+                             settingsDialog.setAvatar(path);
+                         }
                          mainWindow.setMemberAvatar(userId, path);
                          contactsDialog.setUserAvatar(userId, path);
                          groupDialog.setUserAvatar(userId, path);
@@ -147,11 +149,14 @@ int main(int argc, char *argv[])
                          messages.updateUserAvatar(userId, path);
                      });
     QObject::connect(&session, &SessionManager::sessionChanged, &avatars, [&]() {
-        if (!session.isAuthenticated())
+        if (!session.isAuthenticated()) {
+            settingsDialog.setAvatar({});
             avatars.clearAccount();
+        }
     });
     QObject::connect(&sync, &SyncManager::stateChanged, &mainWindow, &MainWindow::setSyncStatus);
     QObject::connect(&realtime, &WsClient::ready, &sync, [&]() {
+        social.refreshPendingCount();
         if (firstRealtimeReady) {
             firstRealtimeReady = false;
             return;
@@ -339,6 +344,8 @@ int main(int argc, char *argv[])
                      });
     QObject::connect(&application, &QGuiApplication::applicationStateChanged, &mainWindow,
                      [&](Qt::ApplicationState state) {
+                         if (state == Qt::ApplicationActive)
+                             social.refreshPendingCount();
                          if (state == Qt::ApplicationActive && mainWindow.isConversationVisiblyActive())
                              acknowledgeConversation(mainWindow.selectedConversationId(), true);
                      });

@@ -6,10 +6,10 @@
 
 class RequestBadge final : public QLabel {
 public:
-    RequestBadge(QPushButton *button, Qt::Alignment vertical)
+    RequestBadge(QPushButton *button, Qt::Alignment vertical, bool messages = false)
         : QLabel(button)
     {
-        setObjectName("requestBadge");
+        setObjectName(messages ? "messageBadge" : "requestBadge");
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAlignment(Qt::AlignCenter);
         auto *layout = new QHBoxLayout(button);
@@ -18,10 +18,11 @@ public:
         hide();
     }
 
-    void setCount(int count)
+    void setCount(quint64 count)
     {
         setText(count > 99 ? QStringLiteral("99+") : QString::number(count));
-        setAccessibleName(QStringLiteral("%1 条待处理好友申请").arg(count));
+        setAccessibleName((objectName() == "messageBadge" ? QStringLiteral("%1 条未读消息")
+                                                          : QStringLiteral("%1 条待处理好友申请")).arg(count));
         setFixedSize(qMax(18, fontMetrics().horizontalAdvance(text()) + 8), 18);
         setVisible(count > 0);
     }

@@ -95,6 +95,8 @@ private:
     MessageModel *m_messages;
     MessageDelegate *m_messageDelegate = nullptr;
     QPushButton *m_messagesNav = nullptr;
+    RequestBadge *m_messageBadge = nullptr;
+    bool m_preediting = false;
     RequestBadge *m_requestBadge = nullptr;
     QPushButton *m_contactsNav = nullptr;
     QLabel *m_chatAvatar = nullptr;

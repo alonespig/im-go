@@ -3,7 +3,7 @@
 #include <QDialog>
 
 class QCheckBox;
-class QComboBox;
+class QLabel;
 class QSlider;
 
 class SettingsDialog final : public QDialog {
@@ -11,7 +11,7 @@ class SettingsDialog final : public QDialog {
 public:
     explicit SettingsDialog(QWidget *parent = nullptr);
 
-    static bool sendWithCtrlEnter();
+    void setAvatar(const QString &path);
     static bool confirmLogout();
     static bool sendSoundEnabled();
     static bool receiveSoundEnabled();
@@ -23,7 +23,7 @@ signals:
 private:
     void save();
 
-    QComboBox *m_sendMode = nullptr;
+    QLabel *m_avatar = nullptr;
     QCheckBox *m_confirmLogout = nullptr;
     QCheckBox *m_sendSound = nullptr;
     QCheckBox *m_receiveSound = nullptr;

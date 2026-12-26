@@ -191,7 +191,7 @@ QFrame#contactsDirectory QLineEdit#conversationSearch {
     border: 1px solid palette(mid);
 }
 QFrame#contactsDirectory QLineEdit#conversationSearch:focus { border-color: palette(highlight); }
-QLabel#requestBadge {
+QLabel#messageBadge, QLabel#requestBadge {
     background: #DE394D;
     color: white;
     border-radius: 9px;

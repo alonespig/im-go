@@ -441,7 +441,7 @@ private slots:
         if (!path.isEmpty())
             QVERIFY(window.grab().save(path + ".contacts.png"));
         list->setCurrentRow(1);
-        QCOMPARE(contacts.findChild<QLabel *>("profileId")->text(), QStringLiteral("3"));
+        QVERIFY(!contacts.findChild<QLabel *>("profileId"));
         window.resize(900, 600);
         QTRY_COMPARE(window.width(), 900);
         if (!path.isEmpty())
@@ -555,7 +555,10 @@ private slots:
         group.hide();
 
         SettingsDialog settings;
+        settings.setAvatar(m_photos.value("1", avatar));
         settings.show();
+        QVERIFY(!settings.findChild<QLabel *>("settingsAvatar")->pixmap().isNull());
+        QVERIFY(!settings.findChild<QWidget *>("settingsSendMode"));
         QVERIFY(QTest::qWaitForWindowExposed(&settings));
         const auto *save = settings.findChild<QPushButton *>("primaryButton");
         QVERIFY(save);
@@ -824,6 +827,10 @@ private slots:
         auto *conversationList = window.findChild<QListView *>(QStringLiteral("conversationList"));
         QVERIFY(conversationList);
         QCOMPARE(conversationList->model()->rowCount(), summaries.size());
+        auto *badge = window.findChild<QLabel *>("messageBadge");
+        QVERIFY(badge && badge->isVisible());
+        QCOMPARE(badge->text(), QStringLiteral("4"));
+        window.setPendingCount(2);
         const auto nav = window.findChildren<QPushButton *>("navButton");
         QCOMPARE(nav.size(), 5);
         for (auto *button : nav) {
@@ -843,6 +850,14 @@ private slots:
         window.setGroupMembers(group.id, people);
         auto *composer = window.findChild<QTextEdit *>();
         QVERIFY(composer);
+        QSignalSpy sent(&window, &MainWindow::messageSendRequested);
+        QVERIFY(window.findChild<QLabel *>("actionStatus")->text().isEmpty());
+        composer->setPlainText("test");
+        QTest::keyClick(composer, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(sent.size(), 0);
+        QVERIFY(composer->toPlainText().contains('\n'));
+        QTest::keyClick(composer, Qt::Key_Return);
+        QCOMPARE(sent.size(), 1);
         composer->setPlainText(QStringLiteral("收到，我先核对一下报告。"));
         auto *header = window.findChild<QWidget *>("chatHeader");
         auto *membersButton = header->findChild<QPushButton *>();
@@ -937,6 +952,13 @@ private slots:
         search->clear();
         QTest::mouseClick(conversationList->viewport(), Qt::LeftButton, Qt::NoModifier, firstRect.center());
         QCOMPARE(composer->toPlainText(), QStringLiteral("收到，我先核对一下报告。"));
+        window.markConversationRead(group.id, "4");
+        QCOMPARE(badge->text(), QStringLiteral("3"));
+        window.markConversationRead(peer.id, "4");
+        QVERIFY(badge->isHidden());
+        window.updateConversationPreview(group.id, "test", now.addSecs(30), 1, "5");
+        QCOMPARE(badge->text(), QStringLiteral("1"));
+        QVERIFY(badge->isVisible());
         window.groupMembersFailed(group.id);
         const int beforeRetry = requested.size();
         membersButton->click();
