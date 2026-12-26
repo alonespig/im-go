@@ -510,3 +510,12 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 使用隔离项目名与测试凭据执行 `docker compose -p goim-e2e -f deploy/compose.yaml up --build -d`（`GOIM_HTTP_PORT=18080`）：两个 Go 镜像构建成功，MySQL 8.0、Redis 7、Apache Kafka 4.1.1、goim-node1、goim-node2、Nginx 1.27 全部 Up/healthy。
 - `curl http://127.0.0.1:18080/readyz` 返回 HTTP 200，经过 Nginx 连续 12 次新连接请求观测到 `node-01,node-01,node-01,node-02,...`，确认两个节点均接管请求且 `least_conn` 生效。
 - 验收后执行 `docker compose -p goim-e2e ... down -v` 完整清理新环境、网络与测试卷；项目所有者原有 `kafka` 容器保持不变。
+
+---
+
+## M8 后续 — Qt 界面专项审查与优化计划（2026-12-26）
+
+- 对当前 Qt 主窗口、消息/会话 Delegate、联系人/群组、文件传输、同步、SQLite 与 UI 状态进行专项审查，实际运行已有 `goim_audit_preview.exe`（虚构数据）检查聊天窗口，确认长文件名/操作按钮重叠、图片缺少缩略图、群名兜底错误、未读角标与摘要拥挤、编辑区高度不合理等可见问题。
+- 新增 `docs/QT_UI_OPTIMIZATION.md`，记录问题依据、优先级、独立视觉规范、文件名/后缀/MIME/大小与元数据方案、提示音、消息交互、工程实施阶段和验收清单；本次只做审查与规划，尚未修改客户端或服务端实现。
+- 实际执行 `ctest --test-dir client/qt/build-qt6 --output-on-failure`：3/3 通过（0.20 秒）。现有测试尚不能覆盖完整 GUI、文件布局与提示音。
+- 未检测到本机 8080/8081/8082 监听服务，Docker API 管道访问被拒绝；本轮未执行真实 Alice/Bob 登录、跨节点聊天或文件传输，未触碰真实 MinIO Bucket，后续按优化文档 UI-01 至 UI-07 分阶段实施并实测。
