@@ -99,6 +99,7 @@ MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages,
     root->setSpacing(0);
     root->addWidget(createNavigation());
 
+    m_contentStack = new QStackedWidget(central);
     auto *splitter = new QSplitter(Qt::Horizontal, central);
     splitter->setObjectName(QStringLiteral("mainSplitter"));
     splitter->setChildrenCollapsible(false);
@@ -107,7 +108,8 @@ MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages,
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({280, 760});
-    root->addWidget(splitter, 1);
+    m_contentStack->addWidget(splitter);
+    root->addWidget(m_contentStack, 1);
 
     setCentralWidget(central);
     connect(m_conversations, &QAbstractItemModel::modelReset, this, &MainWindow::updateEmptyState);
@@ -126,6 +128,7 @@ MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages,
         updateComposerState();
     });
     connect(m_conversationList, &QListView::clicked, this, [this](const QModelIndex &index) {
+        showConversationWorkspace();
         saveCurrentDraft();
         m_selectedConversationId = index.data(ConversationModel::ConversationIdRole).toString();
         m_selectedConversationType = index.data(ConversationModel::TypeRole).toInt();
@@ -175,10 +178,11 @@ QWidget *MainWindow::createNavigation()
     layout->setContentsMargins(6, 14, 6, 10);
     layout->setSpacing(6);
 
-    auto *mark = new QLabel(QStringLiteral("IM"), nav);
-    mark->setObjectName(QStringLiteral("navMark"));
-    mark->setAlignment(Qt::AlignCenter);
-    layout->addWidget(mark);
+    m_currentAvatar = new QLabel(QStringLiteral("G"), nav);
+    m_currentAvatar->setObjectName(QStringLiteral("navAvatar"));
+    m_currentAvatar->setAlignment(Qt::AlignCenter);
+    m_currentAvatar->setFixedSize(38, 38);
+    layout->addWidget(m_currentAvatar);
     layout->addSpacing(12);
 
     auto *group = new QButtonGroup(nav);
@@ -192,7 +196,9 @@ QWidget *MainWindow::createNavigation()
             button->setChecked(true);
     }
     connect(group, &QButtonGroup::idClicked, this, [this](int id) {
-        if (id == 1)
+        if (id == 0)
+            showConversationWorkspace();
+        else if (id == 1)
             emit contactsRequested();
         else if (id == 2)
             emit groupsRequested();
@@ -425,9 +431,25 @@ void MainWindow::setCurrentUser(const UserProfile &user)
 {
     const QString displayName = user.nickname.isEmpty() ? user.username : user.nickname;
     m_userLabel->setText(displayName);
+    if (m_currentAvatar && m_currentAvatar->pixmap(Qt::ReturnByValue).isNull()) {
+        m_currentAvatar->setText(displayName.left(1).toUpper());
+    }
     if (m_messageDelegate)
         m_messageDelegate->setCurrentUserId(user.id);
     setWindowTitle(QStringLiteral("GoIM — %1").arg(displayName));
+}
+
+void MainWindow::setCurrentUserAvatar(const QString &localPath)
+{
+    if (!m_currentAvatar || localPath.isEmpty())
+        return;
+    const QPixmap avatar(localPath);
+    if (avatar.isNull())
+        return;
+    m_currentAvatar->setPixmap(avatar.scaled(m_currentAvatar->size(),
+                                             Qt::KeepAspectRatioByExpanding,
+                                             Qt::SmoothTransformation));
+    m_currentAvatar->setScaledContents(true);
 }
 
 void MainWindow::setRealtimeStatus(const QString &status)
@@ -538,6 +560,26 @@ void MainWindow::resetForAccountChange()
     m_conversationList->clearSelection();
     m_uploadProgress->hide();
     updateComposerState();
+}
+
+void MainWindow::setContactsWorkspace(QWidget *workspace)
+{
+    if (!workspace || m_contactsWorkspace)
+        return;
+    m_contactsWorkspace = workspace;
+    m_contentStack->addWidget(workspace);
+}
+
+void MainWindow::showContactsWorkspace()
+{
+    if (m_contactsWorkspace)
+        m_contentStack->setCurrentWidget(m_contactsWorkspace);
+}
+
+void MainWindow::showConversationWorkspace()
+{
+    if (m_contentStack)
+        m_contentStack->setCurrentIndex(0);
 }
 
 void MainWindow::submitComposer()

@@ -77,6 +77,8 @@ QVariant MessageModel::data(const QModelIndex &index, int role) const
         return static_cast<int>(message.transferDirection);
     case ProgressRole:
         return message.progress;
+    case AvatarPathRole:
+        return message.avatarPath;
     default:
         return {};
     }
@@ -134,6 +136,8 @@ bool MessageModel::upsert(const ChatMessage &message)
         }
         if (!message.thumbnailPath.isEmpty())
             merged.thumbnailPath = message.thumbnailPath;
+        if (!message.avatarPath.isEmpty())
+            merged.avatarPath = message.avatarPath;
         merged.attachmentMetadataReady = merged.attachmentMetadataReady
             || message.attachmentMetadataReady;
 
@@ -294,6 +298,16 @@ bool MessageModel::updateAttachmentThumbnail(const QString &attachmentId, const 
     m_messages[row].thumbnailPath = thumbnailPath;
     emit dataChanged(index(row), index(row), {ThumbnailPathRole});
     return true;
+}
+
+void MessageModel::updateUserAvatar(const QString &userId, const QString &avatarPath)
+{
+    for (int row = 0; row < m_messages.size(); ++row) {
+        if (m_messages[row].senderId == userId && m_messages[row].avatarPath != avatarPath) {
+            m_messages[row].avatarPath = avatarPath;
+            emit dataChanged(index(row), index(row), {AvatarPathRole});
+        }
+    }
 }
 
 const ChatMessage *MessageModel::findBySenderClient(const QString &senderId,

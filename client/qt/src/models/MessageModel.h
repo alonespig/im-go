@@ -28,6 +28,7 @@ public:
         ThumbnailPathRole,
         TransferDirectionRole,
         ProgressRole,
+        AvatarPathRole,
     };
 
     explicit MessageModel(QObject *parent = nullptr);
@@ -49,6 +50,7 @@ public:
                                   TransferDirection direction);
     bool updateAttachmentLocalPath(const QString &attachmentId, const QString &localPath);
     bool updateAttachmentThumbnail(const QString &attachmentId, const QString &thumbnailPath);
+    void updateUserAvatar(const QString &userId, const QString &avatarPath);
     const ChatMessage *findBySenderClient(const QString &senderId, const QString &clientMsgId) const;
 
 private:

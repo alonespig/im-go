@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -17,6 +18,20 @@ type UserRepository interface {
 	FindByID(ctx context.Context, id uint64) (*model.User, error)
 	FindByUsername(ctx context.Context, username string) (*model.User, error)
 	Search(ctx context.Context, keyword string, offset, limit int) ([]model.User, int64, error)
+	UpdateAvatar(ctx context.Context, id uint64, avatarKey string, updatedAt time.Time) (*model.User, error)
+}
+
+func (r *userRepository) UpdateAvatar(ctx context.Context, id uint64, avatarKey string, updatedAt time.Time) (*model.User, error) {
+	result := r.db.WithContext(ctx).Model(&model.User{}).
+		Where("id = ? AND status = ?", id, model.UserStatusActive).
+		Updates(map[string]any{"avatar_key": avatarKey, "updated_at": updatedAt})
+	if result.Error != nil {
+		return nil, fmt.Errorf("update user avatar: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return nil, ErrNotFound
+	}
+	return r.FindByID(ctx, id)
 }
 
 // userRepository 是用户仓储的 MySQL/GORM 实现，不对包外暴露具体类型。

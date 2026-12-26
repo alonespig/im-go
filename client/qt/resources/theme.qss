@@ -135,6 +135,14 @@ QLabel#navMark {
     color: #3568B8;
 }
 
+QLabel#navAvatar {
+    border-radius: 4px;
+    background: #E4F1E8;
+    color: #236F4A;
+    font-size: 14px;
+    font-weight: 600;
+}
+
 QPushButton#navButton {
     border: none;
     border-radius: 4px;

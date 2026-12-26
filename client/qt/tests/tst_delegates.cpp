@@ -41,8 +41,8 @@ private slots:
         QVERIFY(layout.attachment);
         QVERIFY(layout.bubble.contains(layout.action));
         QVERIFY(!layout.action.intersects(layout.content));
-        QVERIFY(layout.meta.top() > layout.bubble.bottom());
-        QVERIFY(layout.rowHeight >= static_cast<int>(layout.meta.bottom()));
+        QVERIFY(layout.meta.isNull());
+        QVERIFY(layout.rowHeight >= layout.bubble.bottom());
         QVERIFY(option.rect.contains(layout.bubble.toAlignedRect()));
 
         QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);

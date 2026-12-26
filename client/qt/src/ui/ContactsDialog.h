@@ -2,14 +2,14 @@
 
 #include "protocol/Types.h"
 
-#include <QDialog>
+#include <QWidget>
 
 class SocialController;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 
-class ContactsDialog final : public QDialog {
+class ContactsDialog final : public QWidget {
     Q_OBJECT
 
 public:

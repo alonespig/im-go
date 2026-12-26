@@ -108,6 +108,20 @@ func (s *memUserStore) Search(_ context.Context, keyword string, offset, limit i
 	return page, total, nil
 }
 
+func (s *memUserStore) UpdateAvatar(_ context.Context, id uint64, avatarKey string, updatedAt time.Time) (*model.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	user, ok := s.users[id]
+	if !ok || user.Status != model.UserStatusActive {
+		return nil, repository.ErrNotFound
+	}
+	user.AvatarKey = &avatarKey
+	user.UpdatedAt = updatedAt
+	s.users[id] = user
+	copied := user
+	return &copied, nil
+}
+
 func (s *memUserStore) setStatus(username string, status int8) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

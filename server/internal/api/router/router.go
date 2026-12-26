@@ -131,5 +131,9 @@ func registerAuthenticatedRoutes(v1 *gin.RouterGroup, opts Options) {
 		files := v1.Group("", middleware.Auth(opts.Authenticator))
 		files.POST("/files/upload", opts.Files.Upload)
 		files.GET("/files/:id/download", opts.Files.Download)
+		if opts.Users != nil {
+			files.POST("/users/me/avatar", opts.Users.UploadAvatar)
+			files.GET("/users/:id/avatar", opts.Users.Avatar)
+		}
 	}
 }

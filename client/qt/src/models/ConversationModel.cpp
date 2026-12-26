@@ -46,6 +46,8 @@ ConversationSummary mergedSummary(const ConversationSummary &existing,
         result.peerName = existing.peerName;
     if (result.peerId.isEmpty())
         result.peerId = existing.peerId;
+    if (result.avatarPath.isEmpty())
+        result.avatarPath = existing.avatarPath;
     return result;
 }
 }
@@ -81,6 +83,8 @@ QVariant ConversationModel::data(const QModelIndex &index, int role) const
         return item.type;
     case PeerIdRole:
         return item.peerId;
+    case AvatarPathRole:
+        return item.avatarPath;
     default:
         return {};
     }
@@ -198,4 +202,18 @@ int ConversationModel::typeOf(const QString &conversationId) const
 {
     const int row = rowOf(conversationId);
     return row >= 0 ? m_conversations.at(row).type : 0;
+}
+
+void ConversationModel::updateUserAvatar(const QString &userId, const QString &avatarPath)
+{
+    bool changed = false;
+    for (int row = 0; row < m_conversations.size(); ++row) {
+        ConversationSummary &item = m_conversations[row];
+        if (item.type == 1 && item.peerId == userId && item.avatarPath != avatarPath) {
+            item.avatarPath = avatarPath;
+            emit dataChanged(index(row), index(row), {AvatarPathRole});
+            changed = true;
+        }
+    }
+    Q_UNUSED(changed)
 }

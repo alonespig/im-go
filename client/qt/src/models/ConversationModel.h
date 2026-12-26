@@ -17,6 +17,7 @@ public:
         LastTimeRole,
         TypeRole,
         PeerIdRole,
+        AvatarPathRole,
     };
 
     explicit ConversationModel(QObject *parent = nullptr);
@@ -31,6 +32,7 @@ public:
     void markRead(const QString &conversationId, const QString &throughSeq);
     int rowOf(const QString &conversationId) const;
     int typeOf(const QString &conversationId) const;
+    void updateUserAvatar(const QString &userId, const QString &avatarPath);
 
 private:
     QVector<ConversationSummary> m_conversations;

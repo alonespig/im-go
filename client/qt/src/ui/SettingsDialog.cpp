@@ -3,6 +3,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -47,6 +48,16 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     m_confirmLogout->setObjectName(QStringLiteral("settingsConfirmLogout"));
     m_confirmLogout->setChecked(confirmLogout());
     form->addRow(QStringLiteral("账号"), m_confirmLogout);
+    auto *avatarButton = new QPushButton(QStringLiteral("更换头像…"), this);
+    avatarButton->setObjectName(QStringLiteral("secondaryButton"));
+    connect(avatarButton, &QPushButton::clicked, this, [this]() {
+        const QString path = QFileDialog::getOpenFileName(
+            this, QStringLiteral("选择头像"), QString(),
+            QStringLiteral("图片 (*.png *.jpg *.jpeg *.gif *.webp)"));
+        if (!path.isEmpty())
+            emit avatarUploadRequested(path);
+    });
+    form->addRow(QStringLiteral("个人头像"), avatarButton);
     layout->addLayout(form);
 
     auto *soundTitle = new QLabel(QStringLiteral("消息通知"), this);

@@ -21,12 +21,12 @@ QString displayName(const UserProfile &user)
 }
 
 ContactsDialog::ContactsDialog(SocialController *social, QWidget *parent)
-    : QDialog(parent)
+    : QWidget(parent)
     , m_social(social)
 {
-    setWindowTitle(QStringLiteral("联系人"));
     setMinimumSize(620, 480);
     resize(720, 560);
+    setObjectName(QStringLiteral("contactsWorkspace"));
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(16, 14, 16, 14);
     layout->setSpacing(10);
@@ -51,10 +51,6 @@ ContactsDialog::ContactsDialog(SocialController *social, QWidget *parent)
     });
     connect(m_social, &SocialController::operationFailed, this, [this](const QString &message) {
         setStatus(message, true);
-    });
-    connect(m_social, &SocialController::directConversationReady, this, [this](const ConversationSummary &) {
-        if (isVisible())
-            accept();
     });
 }
 

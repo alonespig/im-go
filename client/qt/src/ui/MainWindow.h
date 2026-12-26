@@ -24,6 +24,7 @@ public:
     MainWindow(ConversationModel *conversations, MessageModel *messages, QWidget *parent = nullptr);
 
     void setCurrentUser(const UserProfile &user);
+    void setCurrentUserAvatar(const QString &localPath);
     void setRealtimeStatus(const QString &status);
     void setConnectionStatus(const QString &status);
     void setSyncStatus(const QString &status);
@@ -38,6 +39,9 @@ public:
     bool isConversationVisiblyActive() const;
     void handleLocalMessageCreated(const ChatMessage &message);
     void resetForAccountChange();
+    void setContactsWorkspace(QWidget *workspace);
+    void showContactsWorkspace();
+    void showConversationWorkspace();
 
 signals:
     void logoutRequested();
@@ -74,6 +78,7 @@ private:
     MessageModel *m_messages;
     MessageDelegate *m_messageDelegate = nullptr;
     QLabel *m_userLabel = nullptr;
+    QLabel *m_currentAvatar = nullptr;
     QLabel *m_realtimeStatus = nullptr;
     QLabel *m_syncStatus = nullptr;
     QLabel *m_actionStatus = nullptr;
@@ -84,6 +89,8 @@ private:
     QListView *m_messageList = nullptr;
     QStackedWidget *m_conversationStack = nullptr;
     QStackedWidget *m_chatStack = nullptr;
+    QStackedWidget *m_contentStack = nullptr;
+    QWidget *m_contactsWorkspace = nullptr;
     QTextEdit *m_composer = nullptr;
     QPushButton *m_sendButton = nullptr;
     QPushButton *m_attachButton = nullptr;

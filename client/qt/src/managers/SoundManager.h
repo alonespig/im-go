@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QElapsedTimer>
+#include <QByteArray>
 #include <QObject>
 
 // SoundManager 在缺少 Qt Multimedia 的构建中回退到系统标准提示音，并对高频接收通知聚合。
@@ -16,4 +17,5 @@ public slots:
 
 private:
     QElapsedTimer m_lastReceived;
+    QByteArray m_lastWave;
 };

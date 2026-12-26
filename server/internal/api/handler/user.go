@@ -2,6 +2,8 @@ package handler
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -23,6 +25,65 @@ const (
 // UserHandler serves authenticated profile lookup and user search.
 type UserHandler struct {
 	users *service.UserService
+}
+
+// UploadAvatar 处理 multipart 头像上传，身份只取自当前 Bearer 会话。
+func (h *UserHandler) UploadAvatar(c *gin.Context) {
+	userID, ok := middleware.CurrentUserID(c)
+	if !ok {
+		response.Fail(c, errcode.ErrUnauthenticated)
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.MaxAvatarBytes+maxMultipartOverhead)
+	if err := c.Request.ParseMultipartForm(service.MaxAvatarBytes); err != nil {
+		response.Fail(c, errcode.ErrFileTooLarge.Wrap(err))
+		return
+	}
+	if c.Request.MultipartForm != nil {
+		defer c.Request.MultipartForm.RemoveAll()
+	}
+	header, err := c.FormFile("file")
+	if err != nil {
+		response.Fail(c, errcode.ErrFileInvalid.Wrap(err))
+		return
+	}
+	file, err := header.Open()
+	if err != nil {
+		response.Fail(c, errcode.ErrFileInvalid.Wrap(err))
+		return
+	}
+	defer file.Close()
+	user, err := h.users.UploadAvatar(c.Request.Context(), userID, header.Header.Get("Content-Type"), file)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.Success(c, mapper.ToUserResponse(*user))
+}
+
+// Avatar 经服务端鉴权代理输出用户头像，不暴露对象存储 Key 或凭据。
+func (h *UserHandler) Avatar(c *gin.Context) {
+	if _, ok := middleware.CurrentUserID(c); !ok {
+		response.Fail(c, errcode.ErrUnauthenticated)
+		return
+	}
+	userID, err := parseID(c.Param("id"), "id")
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	avatar, err := h.users.Avatar(c.Request.Context(), userID)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	defer avatar.Reader.Close()
+	c.Header("Content-Type", avatar.Mime)
+	c.Header("Content-Length", strconv.FormatInt(avatar.Size, 10))
+	c.Header("Cache-Control", "private, max-age=300")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Status(http.StatusOK)
+	_, _ = io.Copy(c.Writer, avatar.Reader)
 }
 
 // NewUserHandler wires the user handler.

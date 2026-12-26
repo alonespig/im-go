@@ -1,6 +1,7 @@
 #include "controllers/AuthController.h"
 #include "controllers/ChatController.h"
 #include "controllers/SocialController.h"
+#include "managers/AvatarManager.h"
 #include "managers/SessionManager.h"
 #include "managers/SoundManager.h"
 #include "managers/SyncManager.h"
@@ -70,11 +71,13 @@ int main(int argc, char *argv[])
     LoginWindow loginWindow;
     MainWindow mainWindow(&conversations, &messages);
     ContactsDialog contactsDialog(&social, &mainWindow);
+    mainWindow.setContactsWorkspace(&contactsDialog);
     GroupDialog groupDialog(&social, &session, &mainWindow);
     SettingsDialog settingsDialog(&mainWindow);
     ImagePreviewDialog imagePreviewDialog(&mainWindow);
     ThumbnailManager thumbnails;
     SoundManager sounds;
+    AvatarManager avatars(&http, &session);
     bool firstRealtimeReady = true;
     auto prepareVisibleImages = [&]() {
         for (int row = 0; row < messages.rowCount(); ++row) {
@@ -91,6 +94,13 @@ int main(int argc, char *argv[])
                 chat.cacheAttachmentForPreview(attachmentId,
                                                index.data(MessageModel::FileNameRole).toString());
             }
+        }
+    };
+    auto requestMessageAvatars = [&]() {
+        for (int row = 0; row < messages.rowCount(); ++row) {
+            const QString userId = messages.index(row, 0).data(MessageModel::SenderIdRole).toString();
+            if (parseDecimalId(userId))
+                avatars.request(userId);
         }
     };
     auto acknowledgeConversation = [&](const QString &conversationId, bool markRead) {
@@ -114,7 +124,23 @@ int main(int argc, char *argv[])
     QObject::connect(&loginWindow, &LoginWindow::registerRequested, &auth, &AuthController::registerAccount);
     QObject::connect(&auth, &AuthController::busyChanged, &loginWindow, &LoginWindow::setBusy);
     QObject::connect(&chat, &ChatController::realtimeStatusChanged, &mainWindow, &MainWindow::setRealtimeStatus);
-    QObject::connect(&sync, &SyncManager::conversationsUpdated, &mainWindow, &MainWindow::setConversations);
+    QObject::connect(&sync, &SyncManager::conversationsUpdated, &mainWindow,
+                     [&](const QVector<ConversationSummary> &items) {
+                         mainWindow.setConversations(items);
+                         for (const ConversationSummary &item : items) {
+                             if (parseDecimalId(item.peerId))
+                                 avatars.request(item.peerId);
+                         }
+                     });
+    QObject::connect(&avatars, &AvatarManager::ready, &mainWindow,
+                     [&](const QString &userId, const QString &path) {
+                         if (userId == session.tokens().user.id)
+                             mainWindow.setCurrentUserAvatar(path);
+                         conversations.updateUserAvatar(userId, path);
+                         messages.updateUserAvatar(userId, path);
+                     });
+    QObject::connect(&session, &SessionManager::sessionChanged, &avatars,
+                     &AvatarManager::clearAccount);
     QObject::connect(&sync, &SyncManager::stateChanged, &mainWindow, &MainWindow::setSyncStatus);
     QObject::connect(&realtime, &WsClient::ready, &sync, [&]() {
         if (firstRealtimeReady) {
@@ -154,6 +180,7 @@ int main(int argc, char *argv[])
     QObject::connect(&mainWindow, &MainWindow::conversationSelected, &mainWindow, [&](const QString &conversationId) {
         messages.replace(localStore.listMessages(conversationId));
         prepareVisibleImages();
+        requestMessageAvatars();
         QTimer::singleShot(0, &mainWindow, [&, conversationId]() {
             acknowledgeConversation(conversationId, true);
         });
@@ -161,6 +188,7 @@ int main(int argc, char *argv[])
     QObject::connect(&chat, &ChatController::localMessageCreated, &mainWindow, [&](const ChatMessage &message) {
         if (message.conversationId == mainWindow.selectedConversationId())
             messages.upsert(message);
+        avatars.request(message.senderId);
         mainWindow.handleLocalMessageCreated(message);
         sounds.playSent();
         const QString preview = messagePreview(message);
@@ -172,6 +200,7 @@ int main(int argc, char *argv[])
     QObject::connect(&chat, &ChatController::messageReceived, &mainWindow, [&](const ChatMessage &message, bool inserted) {
         if (message.conversationId == mainWindow.selectedConversationId())
             messages.upsert(message);
+        avatars.request(message.senderId);
         const QString preview = messagePreview(message);
         const bool readingCurrent = inserted && message.senderId != session.tokens().user.id
             && message.conversationId == mainWindow.selectedConversationId()
@@ -203,6 +232,7 @@ int main(int argc, char *argv[])
         if (conversationId == mainWindow.selectedConversationId()) {
             messages.replace(localStore.listMessages(conversationId));
             prepareVisibleImages();
+            requestMessageAvatars();
             if (mainWindow.isConversationVisiblyActive())
                 acknowledgeConversation(conversationId, true);
         }
@@ -305,9 +335,7 @@ int main(int argc, char *argv[])
                      });
     QObject::connect(&mainWindow, &MainWindow::contactsRequested, &contactsDialog, [&]() {
         contactsDialog.refresh();
-        contactsDialog.show();
-        contactsDialog.raise();
-        contactsDialog.activateWindow();
+        mainWindow.showContactsWorkspace();
     });
     QObject::connect(&mainWindow, &MainWindow::groupsRequested, &groupDialog, [&]() {
         groupDialog.openCreatePage();
@@ -326,9 +354,27 @@ int main(int argc, char *argv[])
         settingsDialog.raise();
         settingsDialog.activateWindow();
     });
+    QObject::connect(&settingsDialog, &SettingsDialog::avatarUploadRequested, &mainWindow,
+                     [&](const QString &localPath) {
+                         if (!session.isAuthenticated())
+                             return;
+                         http.uploadFile(QStringLiteral("/api/v1/users/me/avatar"), localPath,
+                             [](qint64, qint64) {},
+                             [&](const QJsonObject &) {
+                                 mainWindow.setActionStatus(QStringLiteral("头像已更新"));
+                                 avatars.refresh(session.tokens().user.id);
+                             },
+                             [&](int, const QString &message) {
+                                 mainWindow.setActionStatus(QStringLiteral("头像上传失败：%1").arg(message));
+                             });
+                     });
     QObject::connect(&social, &SocialController::directConversationReady, &sync, [&](const ConversationSummary &) {
         sync.syncPeriodically();
     });
+    QObject::connect(&social, &SocialController::directConversationReady, &mainWindow,
+                     [&](const ConversationSummary &) {
+                         mainWindow.showConversationWorkspace();
+                     });
     QObject::connect(&social, &SocialController::groupCreated, &sync, [&](const ConversationSummary &) {
         sync.syncPeriodically();
     });
@@ -351,6 +397,7 @@ int main(int argc, char *argv[])
             return;
         }
         mainWindow.setCurrentUser(session.tokens().user);
+        avatars.request(session.tokens().user.id);
         mainWindow.setConnectionStatus(QStringLiteral("正在连接"));
         mainWindow.show();
         loginWindow.hide();

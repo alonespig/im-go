@@ -135,6 +135,20 @@ func (s *fakeUserStore) Search(_ context.Context, keyword string, offset, limit 
 	return matched[offset:end], total, nil
 }
 
+func (s *fakeUserStore) UpdateAvatar(_ context.Context, id uint64, avatarKey string, updatedAt time.Time) (*model.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	user, ok := s.users[id]
+	if !ok || user.Status != model.UserStatusActive {
+		return nil, repository.ErrNotFound
+	}
+	user.AvatarKey = &avatarKey
+	user.UpdatedAt = updatedAt
+	s.users[id] = user
+	copied := user
+	return &copied, nil
+}
+
 // fakeSessionStore is a concurrency-safe in-memory SessionStore for service tests.
 type fakeSessionStore struct {
 	mu sync.Mutex

@@ -7,6 +7,7 @@ class QComboBox;
 class QSlider;
 
 class SettingsDialog final : public QDialog {
+    Q_OBJECT
 public:
     explicit SettingsDialog(QWidget *parent = nullptr);
 
@@ -15,6 +16,9 @@ public:
     static bool sendSoundEnabled();
     static bool receiveSoundEnabled();
     static int soundVolume();
+
+signals:
+    void avatarUploadRequested(const QString &localPath);
 
 private:
     void save();

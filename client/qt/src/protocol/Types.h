@@ -9,6 +9,7 @@ struct UserProfile {
     QString username;
     QString nickname;
     QString avatarKey;
+    QString avatarPath;
     int status = 0;
 };
 
@@ -37,6 +38,7 @@ struct ConversationSummary {
     quint64 unreadCount = 0;
     QString lastMessage;
     QDateTime lastMessageAt;
+    QString avatarPath;
 };
 
 enum class MessageState {
@@ -77,6 +79,7 @@ struct ChatMessage {
     qint64 fileSize = 0;
     QString localPath;
     QString thumbnailPath;
+    QString avatarPath;
     bool attachmentMetadataReady = false;
     TransferDirection transferDirection = TransferDirection::None;
     int progress = -1;

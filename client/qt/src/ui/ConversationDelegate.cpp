@@ -3,9 +3,12 @@
 #include "models/ConversationModel.h"
 
 #include <QDateTime>
+#include <QFileInfo>
 #include <QFontMetrics>
 #include <QLocale>
 #include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
 
 namespace {
 QString displayTime(const QDateTime &time)
@@ -54,15 +57,27 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     const quint64 unread = index.data(ConversationModel::UnreadRole).toULongLong();
 
     const QRect avatar(row.left() + 12, row.top() + 14, 36, 36);
-    const int hue = static_cast<int>(qHash(id) % 360);
-    painter->setPen(Qt::NoPen);
-    painter->setBrush(QColor::fromHsv(hue, 70, 190));
-    painter->drawEllipse(avatar);
-    QFont avatarFont = option.font;
-    avatarFont.setBold(true);
-    painter->setFont(avatarFont);
-    painter->setPen(Qt::white);
-    painter->drawText(avatar, Qt::AlignCenter, name.left(1).toUpper());
+    const QString avatarPath = index.data(ConversationModel::AvatarPathRole).toString();
+    const QPixmap avatarPixmap = avatarPath.isEmpty() ? QPixmap() : QPixmap(avatarPath);
+    if (!avatarPixmap.isNull()) {
+        QPainterPath clip;
+        clip.addRoundedRect(avatar, 4, 4);
+        painter->save();
+        painter->setClipPath(clip);
+        painter->drawPixmap(avatar, avatarPixmap.scaled(avatar.size(), Qt::KeepAspectRatioByExpanding,
+                                                       Qt::SmoothTransformation));
+        painter->restore();
+    } else {
+        const int hue = static_cast<int>(qHash(id) % 360);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(QColor::fromHsv(hue, 70, 190));
+        painter->drawRoundedRect(avatar, 4, 4);
+        QFont avatarFont = option.font;
+        avatarFont.setBold(true);
+        painter->setFont(avatarFont);
+        painter->setPen(Qt::white);
+        painter->drawText(avatar, Qt::AlignCenter, name.left(1).toUpper());
+    }
 
     const int textLeft = avatar.right() + 11;
     const int right = row.right() - 12;
@@ -75,7 +90,10 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     const QRect timeRect(right - timeWidth, row.top() + 8, timeWidth, 22);
 
     QFont nameFont = option.font;
-    nameFont.setPointSizeF(nameFont.pointSizeF() + 0.5);
+    if (nameFont.pointSizeF() > 0)
+        nameFont.setPointSizeF(nameFont.pointSizeF() + 0.5);
+    else
+        nameFont.setPixelSize(15);
     nameFont.setBold(true);
     painter->setFont(nameFont);
     painter->setPen(QColor(QStringLiteral("#232B36")));

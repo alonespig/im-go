@@ -26,6 +26,8 @@ set(GOIM_CLIENT_SOURCES
     src/network/WsClient.cpp
     src/managers/SessionManager.h
     src/managers/SessionManager.cpp
+    src/managers/AvatarManager.h
+    src/managers/AvatarManager.cpp
     src/managers/SyncManager.h
     src/managers/SyncManager.cpp
     src/managers/ThumbnailManager.h
@@ -75,6 +77,9 @@ target_link_libraries(goim_client PRIVATE
     Qt6::Sql
     Qt6::Concurrent
 )
+if (WIN32)
+    target_link_libraries(goim_client PRIVATE winmm)
+endif()
 
 if (WIN32)
     set_target_properties(goim_client PROPERTIES
