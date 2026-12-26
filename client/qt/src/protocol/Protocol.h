@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocol/Types.h"
+
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -25,3 +27,9 @@ ApiEnvelope parseEnvelope(const QByteArray &body);
 
 // buildEnvelope 构建当前版本的 WebSocket/HTTP 测试消息包。
 QJsonObject buildEnvelope(const QString &type, const QString &requestId, const QJsonObject &data);
+
+// parseMessageObject 统一解析 HTTP 历史与 WebSocket push 的消息字段及授权附件元数据。
+ChatMessage parseMessageObject(const QJsonObject &object);
+
+// messagePreview 生成不含内部 ID 和聊天正文敏感信息的会话摘要。
+QString messagePreview(const ChatMessage &message);

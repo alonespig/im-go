@@ -18,6 +18,8 @@ set(GOIM_CLIENT_SOURCES
     src/protocol/Types.h
     src/protocol/Protocol.h
     src/protocol/Protocol.cpp
+    src/protocol/FileNames.h
+    src/protocol/FileNames.cpp
     src/network/HttpClient.h
     src/network/HttpClient.cpp
     src/network/WsClient.h
@@ -75,6 +77,8 @@ if (TARGET Qt6::Test)
     enable_testing()
     qt_add_executable(goim_client_tests
         tests/tst_protocol.cpp
+        src/protocol/FileNames.h
+        src/protocol/FileNames.cpp
         src/protocol/Protocol.h
         src/protocol/Protocol.cpp
     )

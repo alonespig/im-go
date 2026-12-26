@@ -117,9 +117,9 @@ void SyncManager::requestDiscovery(const QString &reason)
                 summary.lastSeq = parseSeq(object.value(QStringLiteral("last_seq")).toString());
                 summary.lastReadSeq = parseSeq(object.value(QStringLiteral("last_read_seq")).toString());
                 summary.unreadCount = parseSeq(object.value(QStringLiteral("unread_count")).toString());
-                summary.lastMessage = object.value(QStringLiteral("last_message")).toObject()
-                                          .value(QStringLiteral("content")).toObject()
-                                          .value(QStringLiteral("text")).toString();
+                const QJsonObject lastMessage = object.value(QStringLiteral("last_message")).toObject();
+                if (!lastMessage.isEmpty())
+                    summary.lastMessage = messagePreview(parseMessageObject(lastMessage));
                 summary.lastMessageAt = QDateTime::fromString(object.value(QStringLiteral("last_message_at")).toString(), Qt::ISODateWithMs);
                 if (!parseDecimalId(summary.id))
                     continue;
@@ -199,19 +199,7 @@ void SyncManager::fetchHistoryPage(const QString &conversationId, const QString 
             bool saved = true;
             for (const QJsonValue &entry : page.value(QStringLiteral("items")).toArray()) {
                 const QJsonObject object = entry.toObject();
-                ChatMessage message;
-                message.id = object.value(QStringLiteral("id")).toString();
-                message.clientMsgId = object.value(QStringLiteral("client_msg_id")).toString();
-                message.conversationId = object.value(QStringLiteral("conversation_id")).toString();
-                message.senderId = object.value(QStringLiteral("sender_id")).toString();
-                message.seq = object.value(QStringLiteral("seq")).toString();
-                const QJsonObject content = object.value(QStringLiteral("content")).toObject();
-                message.text = content.value(QStringLiteral("text")).toString();
-                message.attachmentId = content.value(QStringLiteral("attachment_id")).toString();
-                const int msgType = object.value(QStringLiteral("msg_type")).toInt(1);
-                message.kind = msgType == 2 ? MessageKind::Image : msgType == 3 ? MessageKind::File
-                                                                              : msgType == 4 ? MessageKind::System : MessageKind::Text;
-                message.createdAt = QDateTime::fromString(object.value(QStringLiteral("created_at")).toString(), Qt::ISODateWithMs);
+                ChatMessage message = parseMessageObject(object);
                 message.state = message.senderId == m_session->tokens().user.id ? MessageState::Accepted : MessageState::Received;
                 QString storeError;
                 if (!m_store->saveIncomingMessage(message, &storeError, false)) {

@@ -22,6 +22,8 @@ public:
         AttachmentIdRole,
         FileNameRole,
         FileSizeRole,
+        MimeRole,
+        AttachmentReadyRole,
         LocalPathRole,
         ProgressRole,
     };
@@ -37,10 +39,12 @@ public:
                         const QString &seq, const QDateTime &createdAt = {});
     bool updateState(const QString &clientMsgId, MessageState state);
     bool updateProgress(const QString &clientMsgId, int progress);
+    bool updateAttachmentLocalPath(const QString &attachmentId, const QString &localPath);
     const ChatMessage *findByClientId(const QString &clientMsgId) const;
 
 private:
     int indexByClientId(const QString &clientMsgId) const;
+    int indexByAttachmentId(const QString &attachmentId) const;
     void sortMessages();
 
     QVector<ChatMessage> m_messages;

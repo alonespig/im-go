@@ -547,3 +547,33 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 
 - 提交：`fix(client): 修复Qt界面基础布局与草稿状态`。
 - 下一阶段为 UI-02：补齐服务端授权附件元数据，并统一实时推送、历史同步、SQLite 合并与安全下载流程。
+
+## M8 后续 — UI-02 附件数据闭环
+
+### 已完成并验证
+
+- 服务端消息读取契约增加向后兼容的可选 `attachment`：包含 `id/file_name/mime/size_bytes`，写入协议仍为 `{"attachment_id":"..."}`，不接受客户端伪造 MIME、名称或大小。
+- `AttachmentRepository.FindBoundByMessageIDs` 按消息 ID 一次批量读取已绑定附件；消息历史、会话摘要最后一条消息、定向实时推送与幂等发送读取结果统一补充授权元数据。响应不包含对象 Key、URL、SHA-256 或 MinIO 凭据。
+- `MessageResponse`、Go Mapper 和 `docs/API.md` 同步更新；新增 Mapper 防泄漏测试、服务层历史/幂等附件元数据断言与真实 MySQL 仓储集成断言（本机 13306 未启动，本轮运行普通测试时会跳过环境门控用例）。
+- Qt 新增统一 `parseMessageObject`，WebSocket push 与 HTTP 历史共用同一解析，不再分别丢弃附件名称、MIME、大小；会话摘要对图片/文件显示真实类型与文件名。
+- SQLite 增量迁移到 `user_version=2`，为 `local_messages` 增加附件 ID、名称、大小、MIME 与本地路径列，并兼容 v1 旧库回填；补拉、重复 push 与 accepted 合并不再清空已有元数据或让发送状态倒退，自身历史确认会清除遗留 `pending_send`。
+- 上传成功后以服务端内容探测得到的 MIME 决定图片/文件类型，修复 WebP 仅按扩展名漏判；附件大小、名称和 MIME 在重新登录与历史同步后仍可恢复。
+- 下载保存名经过 basename、非法字符、Windows 保留设备名、尾随点和长度限制处理；同名文件自动生成不覆盖名称并保留组合后扩展名。下载写入逐次检查返回值、校验实际字节数，失败取消 `QSaveFile`；下载完成只更新本地映射并提示已保存，不再自动调用外部程序。
+- 新增协议/文件名与 SQLite 合并、迁移测试，覆盖授权附件解析、长中文文件名、路径穿越、保留设备名、同名归档文件、v1 迁移、本地路径恢复与状态单调。
+
+### 实际执行命令与结果
+
+| 命令 | 结果 |
+| --- | --- |
+| `go test -count=1 ./...` | 全部包通过 |
+| `go vet ./...` / `gofmt -l .` | 通过 / 无输出 |
+| `cmake --build client/qt/build-qt6 -j 4` | 成功 |
+| `ctest --test-dir client/qt/build-qt6 --output-on-failure` | 4/4 通过，约 1 秒 |
+| Qt 审查 linter（工作区 549 行及新增 FileNames 文件） | 0 findings |
+| `git diff --check` | 无输出 |
+
+### 提交与后续
+
+- 提交：`feat(client): 补齐附件授权元数据与安全下载`。
+- 本机隔离 MySQL 13306 未监听，因此新增真实仓储集成断言未在本轮重新执行；普通单元测试与编译路径均通过。
+- 下一阶段为 UI-03：消息状态单调、去重、未读与真实已读 ACK、增量会话排序和账号异步回调隔离。

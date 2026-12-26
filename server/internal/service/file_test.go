@@ -49,6 +49,19 @@ func (r *fakeAttachmentRepository) FindByID(_ context.Context, id uint64) (*mode
 	}
 	return &item, nil
 }
+func (r *fakeAttachmentRepository) FindBoundByMessageIDs(_ context.Context, messageIDs []uint64) (map[uint64]*model.Attachment, error) {
+	result := make(map[uint64]*model.Attachment, len(messageIDs))
+	for _, messageID := range messageIDs {
+		for _, item := range r.items {
+			if item.Status == model.AttachmentStatusBound && item.MessageID != nil && *item.MessageID == messageID {
+				copied := item
+				result[messageID] = &copied
+				break
+			}
+		}
+	}
+	return result, nil
+}
 func (r *fakeAttachmentRepository) LockReady(ctx context.Context, id uint64) (*model.Attachment, error) {
 	return r.FindByID(ctx, id)
 }
@@ -124,6 +137,17 @@ func TestFileUploadBindAndAuthorizedDownload(t *testing.T) {
 	if attachments.items[attachment.ID].Status != model.AttachmentStatusBound {
 		t.Fatal("消息事务未绑定附件")
 	}
+	if sent.Message.Attachment == nil || sent.Message.Attachment.FileName != "hello.txt" ||
+		sent.Message.Attachment.Mime != "text/plain" || sent.Message.Attachment.SizeBytes != 11 {
+		t.Fatalf("发送结果缺少授权附件元数据: %+v", sent.Message.Attachment)
+	}
+	history, err := messageService.History(ctx, peer, 1, nil, nil, 10)
+	if err != nil || len(history.Items) != 1 || history.Items[0].Attachment == nil {
+		t.Fatalf("历史读取缺少授权附件元数据: page=%+v err=%v", history, err)
+	}
+	if history.Items[0].Attachment.FileName != "hello.txt" || history.Items[0].Attachment.Mime != "text/plain" {
+		t.Fatalf("历史附件元数据不正确: %+v", history.Items[0].Attachment)
+	}
 	download, err := fileService.Download(ctx, peer, attachment.ID)
 	if err != nil {
 		t.Fatalf("会话成员下载失败: %v", err)
@@ -142,6 +166,9 @@ func TestFileUploadBindAndAuthorizedDownload(t *testing.T) {
 	})
 	if err != nil || !retry.Duplicate {
 		t.Fatalf("已绑定附件消息幂等重试失败: result=%+v err=%v", retry, err)
+	}
+	if retry.Message.Attachment == nil || retry.Message.Attachment.ID != attachment.ID {
+		t.Fatalf("幂等重试缺少附件元数据: %+v", retry.Message.Attachment)
 	}
 }
 

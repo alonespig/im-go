@@ -21,6 +21,8 @@ type Message struct {
 	MsgType        int8      `gorm:"column:msg_type"`
 	Content        JSON      `gorm:"column:content"`
 	CreatedAt      time.Time `gorm:"column:created_at"`
+	// Attachment 是读取路径按消息批量补充的授权展示元数据，不映射数据库列。
+	Attachment *Attachment `gorm:"-"`
 }
 
 // TableName returns the physical table name.

@@ -18,7 +18,7 @@ func ToMessageResponse(message model.Message) dto.MessageResponse {
 	if len(content) == 0 || !json.Valid(content) {
 		content = json.RawMessage(`{}`)
 	}
-	return dto.MessageResponse{
+	response := dto.MessageResponse{
 		ID:             strconv.FormatUint(message.ID, 10),
 		ConversationID: strconv.FormatUint(message.ConversationID, 10),
 		SenderID:       strconv.FormatUint(message.SenderID, 10),
@@ -28,6 +28,17 @@ func ToMessageResponse(message model.Message) dto.MessageResponse {
 		Content:        content,
 		CreatedAt:      message.CreatedAt.UTC(),
 	}
+	if message.Attachment != nil && message.Attachment.MessageID != nil &&
+		*message.Attachment.MessageID == message.ID &&
+		message.Attachment.Status == model.AttachmentStatusBound {
+		response.Attachment = &dto.MessageAttachmentDetail{
+			ID:       strconv.FormatUint(message.Attachment.ID, 10),
+			FileName: message.Attachment.FileName,
+			Mime:     message.Attachment.Mime,
+			Size:     strconv.FormatInt(message.Attachment.SizeBytes, 10),
+		}
+	}
+	return response
 }
 
 // ToMessageResponses 批量转换消息并保证空列表编码为 []。

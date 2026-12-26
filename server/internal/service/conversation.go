@@ -22,6 +22,7 @@ type ConversationService struct {
 	conversations repository.ConversationRepository
 	friends       repository.FriendRepository
 	users         repository.UserRepository
+	attachments   repository.AttachmentRepository
 	tx            repository.Transactor
 	now           func() time.Time
 }
@@ -29,6 +30,11 @@ type ConversationService struct {
 // NewConversationService 装配会话服务。
 func NewConversationService(conversations repository.ConversationRepository, friends repository.FriendRepository, users repository.UserRepository, tx repository.Transactor) *ConversationService {
 	return &ConversationService{conversations: conversations, friends: friends, users: users, tx: tx, now: time.Now}
+}
+
+// SetAttachmentRepository 注入附件元数据读取能力，用于会话摘要的最后一条附件消息。
+func (s *ConversationService) SetAttachmentRepository(attachments repository.AttachmentRepository) {
+	s.attachments = attachments
 }
 
 // CreateDirect 返回当前用户与好友之间唯一的单聊会话；不存在时在同一事务中创建会话、映射与两名成员。
@@ -133,5 +139,18 @@ func (s *ConversationService) List(ctx context.Context, userID uint64) ([]reposi
 	if userID == 0 {
 		return nil, errcode.ErrUnauthenticated
 	}
-	return s.conversations.ListAccessible(ctx, userID)
+	summaries, err := s.conversations.ListAccessible(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	messages := make([]*model.Message, 0, len(summaries))
+	for index := range summaries {
+		if summaries[index].LastMessage != nil {
+			messages = append(messages, summaries[index].LastMessage)
+		}
+	}
+	if err := attachMessageMetadata(ctx, s.attachments, messages); err != nil {
+		return nil, err
+	}
+	return summaries, nil
 }

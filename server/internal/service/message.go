@@ -250,6 +250,9 @@ func (s *MessageService) Send(ctx context.Context, senderID uint64, input Messag
 		if listErr != nil {
 			return nil, listErr
 		}
+		if metadataErr := attachMessageMetadata(ctx, s.attachments, []*model.Message{existing}); metadataErr != nil {
+			return nil, metadataErr
+		}
 		return &MessageSendResult{Message: existing, RecipientIDs: recipients, Duplicate: true}, nil
 	}
 	if err != nil {
@@ -257,6 +260,9 @@ func (s *MessageService) Send(ctx context.Context, senderID uint64, input Messag
 	}
 	if result == nil {
 		return nil, errcode.ErrInternal
+	}
+	if err := attachMessageMetadata(ctx, s.attachments, []*model.Message{result.Message}); err != nil {
+		return nil, err
 	}
 	return result, nil
 }
@@ -334,6 +340,13 @@ func (s *MessageService) History(ctx context.Context, userID, conversationID uin
 	} else if beforeSeq != nil {
 		nextSeq = *beforeSeq - 1
 	}
+	messagePointers := make([]*model.Message, 0, len(rows))
+	for index := range rows {
+		messagePointers = append(messagePointers, &rows[index])
+	}
+	if err := attachMessageMetadata(ctx, s.attachments, messagePointers); err != nil {
+		return nil, err
+	}
 	return &MessageHistoryPage{Items: rows, HasMore: hasMore, NextSeq: nextSeq}, nil
 }
 
@@ -359,6 +372,9 @@ func (s *MessageService) GetVisible(ctx context.Context, userID, messageID uint6
 	if !member.IsCurrent() || message.Seq <= member.JoinedSeq {
 		return nil, errcode.ErrNotConversationMember
 	}
+	if err := attachMessageMetadata(ctx, s.attachments, []*model.Message{message}); err != nil {
+		return nil, err
+	}
 	return message, nil
 }
 
@@ -370,6 +386,9 @@ func (s *MessageService) GetForDispatch(ctx context.Context, messageID uint64) (
 	}
 	recipients, err := s.conversations.ListCurrentMemberIDs(ctx, message.ConversationID)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := attachMessageMetadata(ctx, s.attachments, []*model.Message{message}); err != nil {
 		return nil, nil, err
 	}
 	return message, recipients, nil

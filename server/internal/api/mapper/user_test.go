@@ -47,6 +47,34 @@ func TestToUserResponseUsesStringIDAndUTC(t *testing.T) {
 	}
 }
 
+func TestToMessageResponseIncludesOnlyBoundAttachmentMetadata(t *testing.T) {
+	messageID := uint64(123)
+	message := model.Message{
+		ID: 123, ConversationID: 7, SenderID: 9, ClientMsgID: "550e8400-e29b-41d4-a716-446655440000",
+		Seq: 42, MsgType: model.MessageTypeFile, Content: model.JSON(`{"attachment_id":"901"}`), CreatedAt: sampleTime,
+		Attachment: &model.Attachment{
+			ID: 901, MessageID: &messageID, ObjectKey: "private/object-key", FileName: "报告.pdf",
+			Mime: "application/pdf", SizeBytes: 1742822, SHA256: "secret-sha", Status: model.AttachmentStatusBound,
+		},
+	}
+	response := ToMessageResponse(message)
+	if response.Attachment == nil || response.Attachment.ID != "901" ||
+		response.Attachment.FileName != "报告.pdf" || response.Attachment.Size != "1742822" {
+		t.Fatalf("attachment metadata missing: %+v", response.Attachment)
+	}
+	raw, err := json.Marshal(response)
+	if err != nil {
+		t.Fatalf("marshal response: %v", err)
+	}
+	if strings.Contains(string(raw), "object-key") || strings.Contains(string(raw), "secret-sha") {
+		t.Fatalf("response leaks private attachment fields: %s", raw)
+	}
+	message.Attachment.Status = model.AttachmentStatusReady
+	if ToMessageResponse(message).Attachment != nil {
+		t.Fatal("未绑定附件不得出现在消息响应中")
+	}
+}
+
 func TestToUserResponseDoesNotLeakSecrets(t *testing.T) {
 	user := model.User{
 		ID:           42,

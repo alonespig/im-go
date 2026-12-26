@@ -11,6 +11,13 @@
 
 namespace {
 constexpr int kTransferTimeoutMs = 15000;
+
+struct DownloadState {
+    qint64 written = 0;
+    qint64 expected = -1;
+    bool writeFailed = false;
+    QString writeError;
+};
 }
 
 HttpClient::HttpClient(const QUrl &baseUrl, QObject *parent)
@@ -182,23 +189,48 @@ void HttpClient::downloadFile(const QString &path, const QString &localFilePath,
         onError(-3, QStringLiteral("无法写入文件：%1").arg(file->errorString()));
         return;
     }
+    auto state = std::make_shared<DownloadState>();
     QNetworkReply *requestReply = m_network.get(makeRequest(path, false));
-    connect(requestReply, &QNetworkReply::readyRead, this, [requestReply, file]() {
-        file->write(requestReply->readAll());
+    connect(requestReply, &QNetworkReply::readyRead, this, [requestReply, file, state]() {
+        if (state->writeFailed)
+            return;
+        const QByteArray chunk = requestReply->readAll();
+        const qint64 written = file->write(chunk);
+        if (written != chunk.size()) {
+            state->writeFailed = true;
+            state->writeError = file->errorString();
+            requestReply->abort();
+            return;
+        }
+        state->written += written;
     });
-    connect(requestReply, &QNetworkReply::downloadProgress, this, [onProgress](qint64 received, qint64 total) {
+    connect(requestReply, &QNetworkReply::downloadProgress, this, [onProgress, state](qint64 received, qint64 total) {
+        if (total >= 0)
+            state->expected = total;
         onProgress(received, total);
     });
     connect(requestReply, &QNetworkReply::finished, this,
-            [requestReply, onSuccess = std::move(onSuccess), onError = std::move(onError), file,
+            [requestReply, onSuccess = std::move(onSuccess), onError = std::move(onError), file, state,
              localFilePath]() mutable {
         const QByteArray remaining = requestReply->readAll();
-        if (!remaining.isEmpty())
-            file->write(remaining);
+        if (!state->writeFailed && !remaining.isEmpty()) {
+            const qint64 written = file->write(remaining);
+            if (written != remaining.size()) {
+                state->writeFailed = true;
+                state->writeError = file->errorString();
+            } else {
+                state->written += written;
+            }
+        }
         const int status = requestReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QNetworkReply::NetworkError networkError = requestReply->error();
         const QString networkMessage = requestReply->errorString();
         requestReply->deleteLater();
+        if (state->writeFailed) {
+            file->cancelWriting();
+            onError(-3, QStringLiteral("保存文件失败：%1").arg(state->writeError));
+            return;
+        }
         if (networkError != QNetworkReply::NoError || status < 200 || status >= 300) {
             const ApiEnvelope envelope = parseEnvelope(remaining);
             file->cancelWriting();
@@ -206,6 +238,12 @@ void HttpClient::downloadFile(const QString &path, const QString &localFilePath,
                 onError(envelope.code, envelope.message);
             else
                 onError(-1, QStringLiteral("下载失败：%1").arg(networkMessage));
+            return;
+        }
+        if (state->expected >= 0 && state->written != state->expected) {
+            file->cancelWriting();
+            onError(-4, QStringLiteral("下载内容不完整：应为 %1 字节，实际写入 %2 字节")
+                            .arg(state->expected).arg(state->written));
             return;
         }
         if (!file->commit()) {

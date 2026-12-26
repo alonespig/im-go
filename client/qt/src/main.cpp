@@ -7,6 +7,8 @@
 #include "models/MessageModel.h"
 #include "network/HttpClient.h"
 #include "network/WsClient.h"
+#include "protocol/FileNames.h"
+#include "protocol/Protocol.h"
 #include "storage/LocalStore.h"
 #include "ui/LoginWindow.h"
 #include "ui/MainWindow.h"
@@ -114,17 +116,13 @@ int main(int argc, char *argv[])
         if (message.conversationId == mainWindow.selectedConversationId())
             messages.upsert(message);
         mainWindow.handleLocalMessageCreated(message);
-        const QString preview = message.kind == MessageKind::Text
-            ? message.text
-            : message.kind == MessageKind::Image ? QStringLiteral("[图片]") : QStringLiteral("[文件]");
+        const QString preview = messagePreview(message);
         mainWindow.updateConversationPreview(message.conversationId, preview, message.createdAt, 0);
     });
     QObject::connect(&chat, &ChatController::messageReceived, &mainWindow, [&](const ChatMessage &message) {
         if (message.conversationId == mainWindow.selectedConversationId())
             messages.upsert(message);
-        const QString preview = message.kind == MessageKind::Text
-            ? message.text
-            : message.kind == MessageKind::Image ? QStringLiteral("[图片]") : QStringLiteral("[文件]");
+        const QString preview = messagePreview(message);
         mainWindow.updateConversationPreview(message.conversationId, preview, message.createdAt,
                                              message.conversationId == mainWindow.selectedConversationId() ? 0 : 1);
     });
@@ -155,12 +153,12 @@ int main(int argc, char *argv[])
     });
     QObject::connect(&mainWindow, &MainWindow::attachmentRequested, &mainWindow,
                      [&](const QString &attachmentId, const QString &suggestedName) {
-                         QString safeName = suggestedName;
-                         if (safeName.isEmpty())
-                             safeName = QStringLiteral("attachment-%1").arg(attachmentId);
+                         const QString safeName = safeDownloadFileName(suggestedName, attachmentId);
+                         const QString directory =
+                             QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
                          const QString path = QFileDialog::getSaveFileName(
                              &mainWindow, QStringLiteral("保存附件"),
-                             QDir(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)).filePath(safeName));
+                             uniqueDownloadPath(directory, safeName));
                          if (!path.isEmpty())
                              chat.downloadAttachment(attachmentId, path);
                      });
@@ -170,9 +168,9 @@ int main(int argc, char *argv[])
                              total > 0 ? QStringLiteral("下载中 %1%").arg(received * 100 / total) : QStringLiteral("下载中"));
                      });
     QObject::connect(&chat, &ChatController::downloadFinished, &mainWindow,
-                     [&](const QString &, const QString &path) {
-                         mainWindow.setRealtimeStatus(QStringLiteral("下载完成"));
-                         QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+                     [&](const QString &attachmentId, const QString &path) {
+                         messages.updateAttachmentLocalPath(attachmentId, path);
+                         mainWindow.setRealtimeStatus(QStringLiteral("文件已保存，可点击文件卡片打开"));
                      });
     QObject::connect(&chat, &ChatController::downloadFailed, &mainWindow,
                      [&](const QString &, const QString &message) {

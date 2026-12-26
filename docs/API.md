@@ -146,6 +146,21 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 
 图片/文件消息内容为 `{"attachment_id":"901"}`。发送事务锁定附件，只允许上传者绑定本人 `ready` 且 `message_id IS NULL` 的附件；绑定与消息、Outbox 同事务提交，失败整体回滚。同一附件已经绑定时返回 `17006`；同一消息 UUID/正文重试由消息幂等逻辑返回原消息。
 
+写入契约保持不变，客户端不能提交文件名称或 MIME。所有读取路径（HTTP 历史、会话摘要最后一条消息、WebSocket `message.push`）为已绑定附件消息追加只读 `attachment` 字段：
+
+```json
+{
+  "attachment": {
+    "id": "901",
+    "file_name": "单无人机实验报告_v2.0.pdf",
+    "mime": "application/pdf",
+    "size_bytes": "1742822"
+  }
+}
+```
+
+服务端按消息 ID 批量查询 `status=bound` 且 `message_id` 相同的附件，不返回 `object_key`、对象 URL、SHA-256 或 MinIO 凭据；未绑定或绑定关系不一致的元数据不会进入响应。
+
 `GET /files/{id}/download`
 
 - 已就绪但未绑定的对象只允许上传者下载；已绑定对象要求当前用户是消息会话 `left_seq IS NULL` 且 `seq > joined_seq` 的有效成员。
@@ -176,7 +191,30 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 }
 ```
 
-M3 当前只接受 `msg_type=text`，正文对象只允许 `text` 字段且 UTF-8 不超过 8 KiB。图片/文件消息随 M7 附件绑定流程启用。
+文本消息正文对象只允许 `text` 字段且 UTF-8 不超过 8 KiB；图片/文件消息的写入正文只允许 `attachment_id`，并由 M7 附件绑定流程校验。
+
+图片/文件历史消息示例：
+
+```json
+{
+  "id": "10087",
+  "conversation_id": "7",
+  "sender_id": "1",
+  "client_msg_id": "550e8400-e29b-41d4-a716-446655440001",
+  "seq": "2",
+  "msg_type": 3,
+  "content": {"attachment_id": "901"},
+  "attachment": {
+    "id": "901",
+    "file_name": "单无人机实验报告_v2.0.pdf",
+    "mime": "application/pdf",
+    "size_bytes": "1742822"
+  },
+  "created_at": "2026-12-26T00:00:00Z"
+}
+```
+
+`attachment` 是可选的向后兼容读取扩展。旧消息没有合法元数据时省略该字段，客户端不得用附件 ID 冒充文件名。
 
 ## WebSocket 实时协议（M3）
 

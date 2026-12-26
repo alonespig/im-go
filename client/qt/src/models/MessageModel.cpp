@@ -53,6 +53,10 @@ QVariant MessageModel::data(const QModelIndex &index, int role) const
         return message.fileName;
     case FileSizeRole:
         return message.fileSize;
+    case MimeRole:
+        return message.mime;
+    case AttachmentReadyRole:
+        return message.attachmentMetadataReady;
     case LocalPathRole:
         return message.localPath;
     case ProgressRole:
@@ -96,7 +100,9 @@ bool MessageModel::upsert(const ChatMessage &message)
             merged.seq = message.seq;
         if (!message.text.isEmpty())
             merged.text = message.text;
-        merged.state = message.state;
+        if (!(message.state == MessageState::Received
+              && (merged.state == MessageState::Accepted || merged.state == MessageState::Delivered)))
+            merged.state = message.state;
         if (message.kind != MessageKind::Text)
             merged.kind = message.kind;
         if (!message.attachmentId.isEmpty())
@@ -105,6 +111,12 @@ bool MessageModel::upsert(const ChatMessage &message)
             merged.fileName = message.fileName;
         if (message.fileSize > 0)
             merged.fileSize = message.fileSize;
+        if (!message.mime.isEmpty())
+            merged.mime = message.mime;
+        if (!message.localPath.isEmpty())
+            merged.localPath = message.localPath;
+        merged.attachmentMetadataReady = merged.attachmentMetadataReady
+            || message.attachmentMetadataReady;
         m_messages[row] = merged;
         emit dataChanged(index(row), index(row));
         return true;
@@ -156,6 +168,16 @@ bool MessageModel::updateProgress(const QString &clientMsgId, int progress)
     return true;
 }
 
+bool MessageModel::updateAttachmentLocalPath(const QString &attachmentId, const QString &localPath)
+{
+    const int row = indexByAttachmentId(attachmentId);
+    if (row < 0)
+        return false;
+    m_messages[row].localPath = localPath;
+    emit dataChanged(index(row), index(row), {LocalPathRole});
+    return true;
+}
+
 const ChatMessage *MessageModel::findByClientId(const QString &clientMsgId) const
 {
     const int row = indexByClientId(clientMsgId);
@@ -168,6 +190,17 @@ int MessageModel::indexByClientId(const QString &clientMsgId) const
         return -1;
     for (int i = 0; i < m_messages.size(); ++i) {
         if (m_messages.at(i).clientMsgId == clientMsgId)
+            return i;
+    }
+    return -1;
+}
+
+int MessageModel::indexByAttachmentId(const QString &attachmentId) const
+{
+    if (attachmentId.isEmpty())
+        return -1;
+    for (int i = 0; i < m_messages.size(); ++i) {
+        if (m_messages.at(i).attachmentId == attachmentId)
             return i;
     }
     return -1;

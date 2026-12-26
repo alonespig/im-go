@@ -9,6 +9,17 @@
 #include <QFileInfo>
 #include <QUuid>
 
+namespace {
+bool supportedImageMime(const QString &mime)
+{
+    const QString normalized = mime.trimmed().toLower();
+    return normalized == QStringLiteral("image/png")
+        || normalized == QStringLiteral("image/jpeg")
+        || normalized == QStringLiteral("image/gif")
+        || normalized == QStringLiteral("image/webp");
+}
+}
+
 ChatController::ChatController(WsClient *socket, HttpClient *http, LocalStore *store, SessionManager *session, QObject *parent)
     : QObject(parent)
     , m_socket(socket)
@@ -103,12 +114,12 @@ void ChatController::sendFile(const QString &conversationId, const QString &loca
             message.senderId = m_session->tokens().user.id;
             message.createdAt = QDateTime::currentDateTimeUtc();
             message.state = MessageState::Pending;
-            message.kind = info.suffix().toLower() == QStringLiteral("png") || info.suffix().toLower() == QStringLiteral("jpg")
-                || info.suffix().toLower() == QStringLiteral("jpeg") || info.suffix().toLower() == QStringLiteral("gif")
-                ? MessageKind::Image : MessageKind::File;
+            message.mime = attachment.value(QStringLiteral("mime")).toString();
+            message.kind = supportedImageMime(message.mime) ? MessageKind::Image : MessageKind::File;
             message.attachmentId = attachment.value(QStringLiteral("id")).toString();
             message.fileName = attachment.value(QStringLiteral("file_name")).toString();
             message.fileSize = attachment.value(QStringLiteral("size_bytes")).toString().toLongLong();
+            message.attachmentMetadataReady = true;
             message.localPath = localFilePath;
             QString error;
             if (!m_store->savePendingMessage(message, &error)) {
@@ -160,6 +171,11 @@ void ChatController::downloadAttachment(const QString &attachmentId, const QStri
             emit downloadProgress(attachmentId, received, total);
         },
         [this, attachmentId](const QString &path) {
+            QString error;
+            if (!m_store->saveAttachmentLocalPath(attachmentId, path, &error)) {
+                emit downloadFailed(attachmentId, QStringLiteral("文件已保存，但本地缓存记录失败：%1").arg(error));
+                return;
+            }
             emit downloadFinished(attachmentId, path);
         },
         [this, attachmentId](int, const QString &message) {

@@ -168,19 +168,7 @@ void WsClient::handleText(const QString &payload)
         return;
     }
     if (type == QStringLiteral("message.push")) {
-        ChatMessage message;
-        message.id = data.value(QStringLiteral("id")).toString();
-        message.clientMsgId = data.value(QStringLiteral("client_msg_id")).toString();
-        message.conversationId = data.value(QStringLiteral("conversation_id")).toString();
-        message.senderId = data.value(QStringLiteral("sender_id")).toString();
-        message.seq = data.value(QStringLiteral("seq")).toString();
-        const QJsonObject content = data.value(QStringLiteral("content")).toObject();
-        message.text = content.value(QStringLiteral("text")).toString();
-        message.attachmentId = content.value(QStringLiteral("attachment_id")).toString();
-        const int msgType = data.value(QStringLiteral("msg_type")).toInt(1);
-        message.kind = msgType == 2 ? MessageKind::Image : msgType == 3 ? MessageKind::File
-                                                                      : msgType == 4 ? MessageKind::System : MessageKind::Text;
-        message.createdAt = QDateTime::fromString(data.value(QStringLiteral("created_at")).toString(), Qt::ISODateWithMs);
+        ChatMessage message = parseMessageObject(data);
         message.state = MessageState::Received;
         emit messagePushed(message);
         return;

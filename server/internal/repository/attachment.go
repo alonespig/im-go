@@ -17,6 +17,7 @@ type AttachmentRepository interface {
 	MarkReady(ctx context.Context, id, uploaderID uint64) error
 	DeletePending(ctx context.Context, id, uploaderID uint64) error
 	FindByID(ctx context.Context, id uint64) (*model.Attachment, error)
+	FindBoundByMessageIDs(ctx context.Context, messageIDs []uint64) (map[uint64]*model.Attachment, error)
 	LockReady(ctx context.Context, id uint64) (*model.Attachment, error)
 	BindMessage(ctx context.Context, id, uploaderID, messageID uint64) error
 }
@@ -72,6 +73,27 @@ func (r *attachmentRepository) FindByID(ctx context.Context, id uint64) (*model.
 		return nil, fmt.Errorf("find attachment: %w", err)
 	}
 	return &attachment, nil
+}
+
+// FindBoundByMessageIDs 批量读取已绑定到消息的附件元数据，避免历史响应逐条查询。
+func (r *attachmentRepository) FindBoundByMessageIDs(ctx context.Context, messageIDs []uint64) (map[uint64]*model.Attachment, error) {
+	result := make(map[uint64]*model.Attachment, len(messageIDs))
+	if len(messageIDs) == 0 {
+		return result, nil
+	}
+	var attachments []model.Attachment
+	if err := databaseFor(ctx, r.db).
+		Where("message_id IN ? AND status = ?", messageIDs, model.AttachmentStatusBound).
+		Find(&attachments).Error; err != nil {
+		return nil, fmt.Errorf("find bound attachments: %w", err)
+	}
+	for index := range attachments {
+		attachment := attachments[index]
+		if attachment.MessageID != nil {
+			result[*attachment.MessageID] = &attachment
+		}
+	}
+	return result, nil
 }
 
 func (r *attachmentRepository) LockReady(ctx context.Context, id uint64) (*model.Attachment, error) {

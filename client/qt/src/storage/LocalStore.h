@@ -19,12 +19,15 @@ public:
     bool isOpen() const;
     QString databasePath() const;
     bool savePendingMessage(const ChatMessage &message, QString *error = nullptr);
-    bool saveIncomingMessage(const ChatMessage &message, QString *error = nullptr, bool countAsUnread = true);
+    bool saveIncomingMessage(const ChatMessage &message, QString *error = nullptr, bool countAsUnread = true,
+                             bool *inserted = nullptr);
     bool markMessageAccepted(const QString &clientMsgId, const QString &messageId,
                              const QString &seq, QString *error = nullptr);
     bool markMessageFailed(const QString &clientMsgId, bool permanent = true, QString *error = nullptr);
     bool markMessagePending(const QString &clientMsgId, QString *error = nullptr);
     bool saveConversationSummary(const ConversationSummary &summary, QString *error = nullptr);
+    bool saveAttachmentLocalPath(const QString &attachmentId, const QString &localPath,
+                                 QString *error = nullptr);
     QString lastContiguousSeq(const QString &conversationId, const QString &joinedSeq) const;
     QVector<ChatMessage> listMessages(const QString &conversationId) const;
     QVector<ChatMessage> pendingMessages(int limit = 100) const;

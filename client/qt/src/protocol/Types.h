@@ -66,8 +66,10 @@ struct ChatMessage {
     MessageKind kind = MessageKind::Text;
     QString attachmentId;
     QString fileName;
+    QString mime;
     qint64 fileSize = 0;
     QString localPath;
+    bool attachmentMetadataReady = false;
     int progress = -1;
 };
 

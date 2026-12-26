@@ -66,7 +66,9 @@ func TestAttachmentMetadataTransactionAndDownloadBoundMessage(t *testing.T) {
 	if _, err := service.NewFriendService(friends, users, tx).Respond(ctx, bob.ID, request.ID, "accept"); err != nil {
 		t.Fatalf("accept friend: %v", err)
 	}
-	conversation, err := service.NewConversationService(conversations, friends, users, tx).CreateDirect(ctx, alice.ID, bob.ID)
+	conversationService := service.NewConversationService(conversations, friends, users, tx)
+	conversationService.SetAttachmentRepository(attachments)
+	conversation, err := conversationService.CreateDirect(ctx, alice.ID, bob.ID)
 	if err != nil {
 		t.Fatalf("create conversation: %v", err)
 	}
@@ -102,6 +104,18 @@ func TestAttachmentMetadataTransactionAndDownloadBoundMessage(t *testing.T) {
 	stored, _ = attachments.FindByID(ctx, attachment.ID)
 	if stored.Status != model.AttachmentStatusBound || stored.MessageID == nil || *stored.MessageID != sent.Message.ID {
 		t.Fatalf("attachment not bound in message transaction: %+v", stored)
+	}
+	history, err := messageService.History(ctx, bob.ID, conversation.Conversation.ID, nil, nil, 10)
+	if err != nil || len(history.Items) != 1 || history.Items[0].Attachment == nil {
+		t.Fatalf("history must include bound attachment metadata: page=%+v err=%v", history, err)
+	}
+	if history.Items[0].Attachment.FileName != "报告.txt" || history.Items[0].Attachment.Mime != "text/plain" {
+		t.Fatalf("history attachment metadata mismatch: %+v", history.Items[0].Attachment)
+	}
+	summaries, err := conversationService.List(ctx, bob.ID)
+	if err != nil || len(summaries) != 1 || summaries[0].LastMessage == nil ||
+		summaries[0].LastMessage.Attachment == nil {
+		t.Fatalf("conversation summary must include attachment metadata: %+v err=%v", summaries, err)
 	}
 	download, err := fileService.Download(ctx, bob.ID, attachment.ID)
 	if err != nil {
