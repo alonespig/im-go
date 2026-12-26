@@ -62,4 +62,4 @@ ctest --test-dir client/qt/build -C Debug --output-on-failure
 
 ## 当前状态
 
-项目正在按 M0–M8 逐阶段开发，当前服务端已实现到 M7（分布式消息/同步回执/群组之外新增 MinIO 兼容附件上传、消息事务绑定与鉴权流式下载）；Qt 6.10.0 客户端现已成功编译、Qt Test 通过并完成启动冒烟，完整 GUI 交互、群/附件界面仍未完成。真实 MinIO、Redis 进程与 Docker Compose 尚未在本机运行。准确范围、测试命令与限制只记录在 [`docs/PROGRESS.md`](docs/PROGRESS.md)，接口见 [`docs/API.md`](docs/API.md)。
+服务端 M0–M7 功能、Qt 6.10.0 客户端、真实 Redis/MinIO/Docker Kafka 自动验收及独立 OS 进程 Outbox 故障恢复均已实现并通过对应测试。Qt 客户端已实际完成登录、注册、会话消息、联系人搜索与群组窗口联调。当前剩余主要是 Compose+Nginx 整套启动和性能压测，准确范围、命令与限制见 [`docs/PROGRESS.md`](docs/PROGRESS.md) 与 [`docs/VERIFICATION.md`](docs/VERIFICATION.md)，接口见 [`docs/API.md`](docs/API.md)。

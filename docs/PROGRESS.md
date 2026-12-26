@@ -479,3 +479,27 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 使用 API 建立独立单聊测试数据后重新登录，会话摘要与联系人名称正确出现；选择会话发送中文消息，真实 WS accepted 后截图可见右侧消息气泡、“已发送”和时间，会话预览即时刷新。
 - 打开联系人窗口搜索已有用户名，服务端返回并显示用户；打开群组窗口，创建群聊与成员管理页控件完整可用。
 - 暂未通过真实 MinIO 在 Qt 窗口执行图片上传/下载与大文件进度验收；该后端流程另行使用真实隔离 MinIO 测试。
+
+---
+
+## M8 — 真实 Redis、真实 MinIO、Docker Kafka 与独立进程恢复验收
+
+### 已完成并实测
+
+- **真实 Redis 7+ 服务（用户本机 127.0.0.1:6379）**：
+  - `TestRedisRateLimiterIntegration` 通过，验证固定窗口、TTL、并发原子计数与清理；
+  - `TestRealRedisRoutesNodeLuaAndPubSub` 在隔离 DB15 通过，验证节点 `SET NX` 防重、route 新旧 conn_id、比较式续租/删除、真实 Pub/Sub 通知；测试使用独立高 ID 与唯一节点名并在结束清理，不影响 DB0 中运行节点。
+- **真实 MinIO（MSYS2 安装 MinIO 2025.10.15，隔离 127.0.0.1:19000）**：创建独立 Bucket `im-files-test`，`TestRealMinIOObjectLifecycle` 通过：Bucket 只读 Ping、Put、Open、大小/Content-Type/正文一致性校验、Remove 及删除后再读失败。未写入用户真实 `im-files` Bucket。
+- **真实 Docker Kafka 4.1.1（用户当前容器，127.0.0.1:9092）**：
+  - `TestSeparateNodeProcessesRecoverOutboxAfterKafkaUnavailable` 通过（10.12s）。
+  - 测试构建真实 `goim.exe`，启动 node-01/node-02 两个独立 OS 进程；第一阶段故意配置不可达 Kafka `19099`，真实 WS 发送收到 accepted，Outbox 保留并记录失败重试；停止两进程、清空隔离 Redis DB15 后，以真实 Docker Kafka 重启两个独立进程，Outbox 自动恢复并变为 published(2)；Bob 离线后的 HTTP 历史仍从隔离 MySQL 恢复该消息。
+  - `server/config.yaml` 本地忽略配置的 Kafka 地址已由临时 `19092` 修正为当前容器 `127.0.0.1:9092`；正在运行的旧服务需重启后加载。
+- **Qt Test**：部署 Qt/MinGW/SQLite 运行库后 `ctest` 3/3 通过；新增模型与 SQLite 游标测试。
+- **Race Detector**：通过本地无空格工具链副本修正 cgo PATH 限制后，`go test -race -count=1 ./internal/im ./internal/worker ./internal/service` 全部通过。
+- **客户端构建脚本**：新增 `scripts/build-client.ps1`，负责 CMake 配置、编译、windeployqt、复制 MinGW/SQLite 动态库并运行 ctest。
+
+### 仍保留的限制
+
+- Docker daemon 当前可用且确认 Kafka 容器运行；Compose 中新增 MySQL/Redis/Kafka/Nginx 多容器整套启动仍会与用户当前服务及 8080 端口冲突，因此未在用户环境执行 `docker compose up`，Compose 仅完成 YAML 解析检查。
+- 未执行大规模连接/吞吐/延迟压测；规格中的 1000 连接、100 条/s、P95 ≤300ms 仍是待实测目标。
+- 未操作项目所有者真实 MinIO Bucket 或删除真实测试账号；窗口联调使用独立测试账号。
