@@ -29,6 +29,7 @@
 #include <QFileDialog>
 #include <QDesktopServices>
 #include <QMessageBox>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
@@ -95,10 +96,13 @@ int main(int argc, char *argv[])
         }
     };
     auto requestMessageAvatars = [&]() {
+        QSet<QString> requested;
         for (int row = 0; row < messages.rowCount(); ++row) {
             const QString userId = messages.index(row, 0).data(MessageModel::SenderIdRole).toString();
-            if (parseDecimalId(userId))
+            if (parseDecimalId(userId) && !requested.contains(userId)) {
+                requested.insert(userId);
                 avatars.request(userId);
+            }
         }
     };
     auto acknowledgeConversation = [&](const QString &conversationId, bool markRead) {
@@ -127,18 +131,23 @@ int main(int argc, char *argv[])
                          mainWindow.setConversations(items);
                          for (const ConversationSummary &item : items) {
                              if (parseDecimalId(item.peerId))
-                                 avatars.request(item.peerId);
+                                 avatars.requestProfile(item.peerId, item.peerAvatarKey);
                          }
                      });
     QObject::connect(&avatars, &AvatarManager::ready, &mainWindow,
                      [&](const QString &userId, const QString &path) {
                          if (userId == session.tokens().user.id)
                              mainWindow.setCurrentUserAvatar(path);
+                         mainWindow.setMemberAvatar(userId, path);
+                         contactsDialog.setUserAvatar(userId, path);
+                         groupDialog.setUserAvatar(userId, path);
                          conversations.updateUserAvatar(userId, path);
                          messages.updateUserAvatar(userId, path);
                      });
-    QObject::connect(&session, &SessionManager::sessionChanged, &avatars,
-                     &AvatarManager::clearAccount);
+    QObject::connect(&session, &SessionManager::sessionChanged, &avatars, [&]() {
+        if (!session.isAuthenticated())
+            avatars.clearAccount();
+    });
     QObject::connect(&sync, &SyncManager::stateChanged, &mainWindow, &MainWindow::setSyncStatus);
     QObject::connect(&realtime, &WsClient::ready, &sync, [&]() {
         if (firstRealtimeReady) {
@@ -343,6 +352,22 @@ int main(int argc, char *argv[])
     });
     QObject::connect(&mainWindow, &MainWindow::memberListRequested, &social, &SocialController::loadGroupMembers);
     QObject::connect(&social, &SocialController::groupMembersLoaded, &mainWindow, &MainWindow::setGroupMembers);
+    QObject::connect(&social, &SocialController::groupMembersLoaded, &avatars,
+                     [&](const QString &, const QVector<GroupMemberItem> &members) {
+                         for (const auto &member : members)
+                             avatars.requestProfile(member.userId, member.avatarKey);
+                     });
+    const auto requestProfiles = [&](const QVector<UserProfile> &users) {
+        for (const auto &user : users)
+            avatars.requestProfile(user.id, user.avatarKey);
+    };
+    QObject::connect(&social, &SocialController::friendsLoaded, &avatars, requestProfiles);
+    QObject::connect(&social, &SocialController::usersFound, &avatars, requestProfiles);
+    QObject::connect(&social, &SocialController::requestsLoaded, &avatars,
+                     [&](const QVector<FriendRequestItem> &requests) {
+                         for (const auto &request : requests)
+                             avatars.requestProfile(request.requesterId, request.requesterAvatarKey);
+                     });
     QObject::connect(&social, &SocialController::groupMembersFailed, &mainWindow, &MainWindow::groupMembersFailed);
     QObject::connect(&mainWindow, &MainWindow::groupMembersRequested, &groupDialog, [&](const QString &conversationId) {
         groupDialog.manageConversation(conversationId);
@@ -361,9 +386,11 @@ int main(int argc, char *argv[])
                              return;
                          http.uploadFile(QStringLiteral("/api/v1/users/me/avatar"), localPath,
                              [](qint64, qint64) {},
-                             [&](const QJsonObject &) {
+                             [&, account = session.tokens().user.id](const QJsonObject &user) {
+                                 if (account != session.tokens().user.id)
+                                     return;
                                  mainWindow.setActionStatus(QStringLiteral("头像已更新"));
-                                 avatars.refresh(session.tokens().user.id);
+                                 avatars.requestProfile(session.tokens().user.id, user.value(QStringLiteral("avatar_key")).toString());
                              },
                              [&](int, const QString &message) {
                                  mainWindow.setActionStatus(QStringLiteral("头像上传失败：%1").arg(message));
@@ -396,7 +423,7 @@ int main(int argc, char *argv[])
             return;
         }
         mainWindow.setCurrentUser(session.tokens().user);
-        avatars.request(session.tokens().user.id);
+        avatars.requestProfile(session.tokens().user.id, session.tokens().user.avatarKey);
         mainWindow.setConnectionStatus(QStringLiteral("正在连接"));
         mainWindow.show();
         loginWindow.hide();

@@ -20,7 +20,7 @@
 - 消息界面（2026-12-26 完善）：`MessageModel` 按十进制 seq 数值排序、按 client_msg_id 合并 pending/accepted/push；自绘聊天气泡区分左右、时间与“发送中/已发送/已送达/发送失败”，长文本自动换行，失败气泡可点击重试。
 - 聊天主窗口支持 Ctrl+K 聚焦会话搜索，点击“+”从联系人发起聊天，编辑区提供独立的文件和图片按钮。群聊加载成员昵称与人数，点击“群成员”可在右侧搜索成员、进入管理窗口，按 Esc 收起。窄窗时侧栏覆盖部分聊天区，点回输入区可收起。
 - 会话列表使用自绘 Delegate 显示头像、名称、最后消息、时间与未读角标；发送或收到消息立即更新摘要。
-- 联系人窗口支持用户搜索、发送/接受/拒绝好友申请、好友列表、发起单聊与删除；群组窗口支持搜索选人创建群、成员列表、邀请、移除/退出与管理员设置。
+- 联系人窗口支持用户搜索、发送/接受/拒绝好友申请、好友列表、发起单聊与删除；左侧“发起群聊”只展示当前账号的有效好友，可按昵称或用户名过滤，勾选后在右侧核对和移除。已有群聊从“群成员 → 管理群成员”进入，群主及管理员可以邀请尚未在群内的好友。
 - 附件：编辑器提供附件按钮与上传进度；图片/文件在 WS 发送前先 HTTP multipart 上传并绑定，消息气泡显示下载/打开按钮，下载走鉴权代理和 `QSaveFile`，完成后可调用系统默认程序打开。
 - 会话可靠性：支持 pending 重连后同 UUID 重发、永久失败状态、输入框 Enter 发送 / Shift+Enter 换行、WS 认证失效后 Refresh 轮换并重新握手。
 - SQLite 连续游标保持数值语义；摘要、乱序推送和 accepted 均不会用较小 seq 覆盖较大的 `last_seq`。
@@ -29,9 +29,9 @@
 
 ## 浅蓝主题与资源
 
-客户端采用固定浅色外观，原生 Qt Widgets 保留现有窗口与消息模型。颜色由 `src/ui/Theme.h` 和 `Theme.cpp` 集中设置，`resources/theme.qss` 控制间距、边框和交互状态。会话列表和消息气泡使用同一套颜色。更换头像和上传逻辑保持不变。
+客户端采用固定浅色外观，原生 Qt Widgets 保留现有窗口与消息模型。颜色由 `src/ui/Theme.h` 和 `Theme.cpp` 集中设置，`resources/theme.qss` 控制间距、边框和交互状态。会话列表和消息气泡使用同一套颜色。聊天、联系人、群成员与选人窗口只显示用户上传的头像，按账号和头像 Key 缓存。未设置头像的旧账号只显示名称，可以在设置中补传。
 
-导航、头像占位和编辑区使用 [Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) 的 15 个 SVG，来自 `@fluentui/svg-icons` 1.1.348。[MIT 许可文件](resources/fluent/LICENSE) 随图标一起编入资源。构建需要 Qt SVG 开发模块，Windows 部署时需保留 `Qt6Svg.dll`。无需安装 npm、Codex 技能或 FluentQt 控件库即可构建。
+导航、群成员按钮和编辑区使用 [Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) 的 14 个 SVG，来自 `@fluentui/svg-icons` 1.1.348。[MIT 许可文件](resources/fluent/LICENSE) 随图标一起编入资源。构建需要 Qt SVG 开发模块，Windows 部署时需保留 `Qt6Svg.dll`。无需安装 npm、Codex 技能或 FluentQt 控件库即可构建。
 
 ## 构建
 

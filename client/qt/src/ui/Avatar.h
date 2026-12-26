@@ -1,56 +1,55 @@
 #pragma once
 
-#include "ui/Theme.h"
-
+#include <QImageReader>
+#include <QListWidget>
 #include <QPainter>
 #include <QPainterPath>
-#include <QPixmap>
-#include <iterator>
+#include <QPixmapCache>
 
 namespace Avatar {
-// 使用相同的居中裁切规则绘制会话、消息和导航头像。
-inline void paint(QPainter &painter, const QRectF &rect, const QString &path, bool group = false,
-                  const QString &userId = {})
+// 只显示用户实际上传的图片。缓存裁切后的小图，列表重绘时无需反复解码原图。
+inline QPixmap pixmap(int size, const QString &path)
 {
-    painter.save();
-    painter.setRenderHint(QPainter::Antialiasing);
-    QPainterPath clip;
-    clip.addRoundedRect(rect, 4, 4);
-    painter.setClipPath(clip, Qt::IntersectClip);
-    const QPixmap image = path.isEmpty() ? QPixmap() : QPixmap(path);
-    if (!image.isNull()) {
-        const int side = qMin(image.width(), image.height());
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.drawPixmap(rect, image, QRectF((image.width() - side) / 2.0,
-                                              (image.height() - side) / 2.0, side, side));
-    } else {
-        // 未设置头像时，同一用户在不同会话中使用一致的占位色。
-        struct Tint { QColor fill; QColor ink; };
-        static const Tint people[] = {
-            {QColor("#E5EAF3"), QColor("#4C6381")},
-            {QColor("#DBE9FF"), QColor("#315FB0")},
-            {QColor("#FBE8DC"), QColor("#995131")},
-            {QColor("#F5E4F2"), QColor("#90467F")},
-        };
-        static const Tint team{QColor("#E9E6FD"), QColor("#6452B8")};
-        const Tint &tint = group ? team : people[userId.toULongLong() % std::size(people)];
-        painter.fillRect(rect, tint.fill);
-        const QString glyph = group ? QStringLiteral("people_24_regular") : QStringLiteral("person_24_regular");
-        const int size = qRound(rect.width() * 0.60);
-        painter.drawPixmap(rect.center() - QPointF(size / 2.0, size / 2.0),
-                           Theme::glyph(glyph, tint.ink, size));
-    }
-    painter.restore();
-}
-
-inline QPixmap pixmap(int size, const QString &path = {}, bool group = false,
-                  const QString &userId = {})
-{
-    QPixmap result(size * 2, size * 2);
+    if (path.isEmpty())
+        return {};
+    const QString key = QStringLiteral("avatar:%1:%2").arg(size).arg(path);
+    QPixmap result;
+    if (QPixmapCache::find(key, &result))
+        return result;
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    const int pixels = size * 2;
+    const QSize original = reader.size();
+    if (original.isEmpty() || original.width() > 12000 || original.height() > 12000
+        || qint64(original.width()) * original.height() > 40000000)
+        return {};
+    if (qMin(original.width(), original.height()) > pixels)
+        reader.setScaledSize(original.scaled(pixels, pixels, Qt::KeepAspectRatioByExpanding));
+    const QImage image = reader.read();
+    if (image.isNull())
+        return {};
+    const int side = qMin(image.width(), image.height());
+    result = QPixmap(pixels, pixels);
     result.setDevicePixelRatio(2);
     result.fill(Qt::transparent);
     QPainter painter(&result);
-    paint(painter, QRectF(0, 0, size, size), path, group, userId);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    QPainterPath clip;
+    const QRectF rect(0, 0, size, size);
+    clip.addRoundedRect(rect, 4, 4);
+    painter.setClipPath(clip);
+    painter.drawImage(rect, image, QRectF((image.width() - side) / 2.0, (image.height() - side) / 2.0, side, side));
+    painter.end();
+    QPixmapCache::insert(key, result);
     return result;
+}
+
+inline void updateList(QListWidget *list, const QString &id, const QString &path, int role = Qt::UserRole)
+{
+    for (int i = 0; i < list->count(); ++i) {
+        auto *item = list->item(i);
+        if (item->data(role).toString() == id)
+            item->setIcon(QIcon(pixmap(list->iconSize().width(), path)));
+    }
 }
 }

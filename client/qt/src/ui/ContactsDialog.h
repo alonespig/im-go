@@ -17,6 +17,7 @@ public:
 
 public slots:
     void refresh();
+    void setUserAvatar(const QString &userId, const QString &path);
 
 private:
     QWidget *createSearchPage();

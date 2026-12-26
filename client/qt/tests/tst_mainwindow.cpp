@@ -22,6 +22,12 @@
 #include <QTabWidget>
 #include <QPainter>
 #include <QTemporaryDir>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QBuffer>
+#include <QStandardPaths>
+#include <QUuid>
+#include "managers/AvatarManager.h"
 #include <QtTest>
 
 class MainWindowTest final : public QObject {
@@ -39,11 +45,81 @@ private slots:
             QVERIFY2(!Theme::glyph(file.chopped(4), Theme::text, 24).isNull(), qPrintable(file));
     }
 
+    void downloadsAndRefreshesMemberAvatar()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int downloads = 0;
+        connect(&server, &QTcpServer::newConnection, this, [&]() {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket, request = QByteArray()]() mutable {
+                request += socket->readAll();
+                if (!request.contains("\r\n\r\n"))
+                    return;
+                QVERIFY(request.startsWith("GET /api/v1/users/2/avatar "));
+                QVERIFY(request.toLower().contains("authorization: bearer test"));
+                QImage image(80, 48, QImage::Format_RGB32);
+                image.fill(++downloads == 1 ? Qt::red : Qt::blue);
+                QBuffer buffer;
+                QVERIFY(buffer.open(QIODevice::WriteOnly));
+                QVERIFY(image.save(&buffer, "PNG"));
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nConnection: close\r\nContent-Length: "
+                              + QByteArray::number(buffer.size()) + "\r\n\r\n" + buffer.data());
+                socket->disconnectFromHost();
+            });
+        });
+        HttpClient http(QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
+        http.setAccessToken("test");
+        SessionManager session;
+        SessionTokens tokens;
+        tokens.user.id = "1";
+        tokens.accessToken = "test";
+        session.setSession(tokens);
+        AvatarManager manager(&http, &session);
+        ConversationModel conversations;
+        MessageModel messages;
+        MainWindow window(&conversations, &messages);
+        QString path;
+        connect(&manager, &AvatarManager::ready, &window, [&](const QString &id, const QString &local) {
+            QCOMPARE(id, QStringLiteral("2"));
+            path = local;
+            window.setCurrentUserAvatar(local);
+        });
+        const QString version = QUuid::createUuid().toString();
+        manager.requestProfile("2", version);
+        manager.requestProfile("2", version);
+        QTRY_VERIFY(!path.isEmpty());
+        auto *avatar = window.findChild<QLabel *>("navAvatar");
+        QVERIFY(avatar && !avatar->pixmap().isNull());
+        auto center = [avatar]() {
+            const auto image = avatar->pixmap().toImage();
+            return image.pixelColor(image.rect().center());
+        };
+        QCOMPARE(center(), QColor(Qt::red));
+        const QString old = path;
+        manager.requestProfile("2", version);
+        QCOMPARE(downloads, 1);
+        manager.requestProfile("2", version + "v2");
+        QTRY_VERIFY(!path.isEmpty() && path != old);
+        QCOMPARE(downloads, 2);
+        QCOMPARE(center(), QColor(Qt::blue));
+        QVERIFY(!QFile::exists(old));
+        manager.requestProfile("2", {});
+        QVERIFY(avatar->isHidden());
+        QVERIFY(path.isEmpty());
+    }
+
     void rendersContactsGroupsAndSettings()
     {
         const QString path = qEnvironmentVariable("GOIM_UI_PREVIEW_PATH");
-        HttpClient http(QUrl(QStringLiteral("http://127.0.0.1")));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        HttpClient http(QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
         SessionManager session;
+        SessionTokens tokens;
+        tokens.user.id = QStringLiteral("1");
+        session.setSession(tokens);
         SocialController social(&http, &session);
         ContactsDialog contacts(&social);
         contacts.show();
@@ -51,7 +127,7 @@ private slots:
         auto *tabs = contacts.findChild<QTabWidget *>();
         QVERIFY(tabs);
         const QVector<UserProfile> profiles{
-            {"2", "lin", QStringLiteral("林遥")}, {"3", "xu", QStringLiteral("许知")}
+            {"2", "lin", QStringLiteral("林遥"), {}, {}, 1}, {"3", "xu", QStringLiteral("许知"), {}, {}, 1}
         };
         social.friendsLoaded(profiles);
         social.requestsLoaded({{"9", "2", "1", QStringLiteral("林遥"), {}, QStringLiteral("我是研发组的林遥")}});
@@ -63,16 +139,90 @@ private slots:
         auto *list = tabs->currentWidget()->findChild<QListWidget *>();
         QCOMPARE(list->count(), 2);
         list->setCurrentRow(0);
+        QVERIFY(list->currentItem()->icon().isNull());
+        QTemporaryDir dir;
+        const auto avatar = dir.filePath(QStringLiteral("photo.png"));
+        QImage sample(90, 60, QImage::Format_RGB32);
+        sample.fill(QColor("#DA8954"));
+        QVERIFY(sample.save(avatar));
+        contacts.setUserAvatar("2", avatar);
         QVERIFY(!list->currentItem()->icon().isNull());
+        QVERIFY(list->item(1)->icon().isNull());
+        contacts.setUserAvatar("2", {});
+        QVERIFY(list->currentItem()->icon().isNull());
         if (!path.isEmpty())
             QVERIFY(contacts.grab().save(path + ".contacts.png"));
         contacts.hide();
 
         GroupDialog group(&social, &session);
+        group.openCreatePage();
         group.show();
         QVERIFY(QTest::qWaitForWindowExposed(&group));
+        auto *choices = group.findChild<QListWidget *>("friendPicker");
+        auto *selected = group.findChild<QListWidget *>("selectedFriends");
+        auto *name = group.findChild<QLineEdit *>("groupName");
+        QVERIFY(choices && selected && name);
+        auto *search = choices->parentWidget()->findChild<QLineEdit *>("conversationSearch");
+        auto *submit = selected->parentWidget()->findChild<QPushButton *>("primaryButton");
+        QVERIFY(search && submit);
+        social.usersFound(profiles);
+        QCOMPARE(choices->count(), 0);
+        auto friends = profiles;
+        friends.append({"1", "me", "Me", {}, {}, 1});
+        friends.append({"4", "chen", QStringLiteral("陈默"), {}, {}, 1});
+        friends.append({"5", "zhou", QStringLiteral("周宁"), {}, {}, 1});
+        friends.append({"6", "disabled", "disabled", {}, {}, 2});
+        social.friendsLoaded(friends);
+        QCOMPARE(choices->count(), 4);
+        auto click = [](QListWidget *list, int row) {
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
+                              list->visualItemRect(list->item(row)).center());
+        };
+        click(choices, 0);
+        QCOMPARE(selected->count(), 1);
+        QVERIFY(!submit->isEnabled());
+        name->setText(QStringLiteral("研发讨论"));
+        QVERIFY(submit->isEnabled());
+        search->setText("xu");
+        QVERIFY(choices->item(0)->isHidden());
+        QVERIFY(!choices->item(1)->isHidden());
+        click(choices, 1);
+        QCOMPARE(selected->count(), 2);
+        search->clear();
+        click(selected, 0);
+        QCOMPARE(selected->count(), 1);
+        QCOMPARE(choices->item(0)->checkState(), Qt::Unchecked);
+        click(choices, 0);
+        group.setUserAvatar("2", avatar);
+        QVERIFY(!choices->item(0)->icon().isNull());
+        QVERIFY(!selected->item(1)->icon().isNull());
+        group.setUserAvatar("2", {});
+        QCoreApplication::processEvents();
         if (!path.isEmpty())
             QVERIFY(group.grab().save(path + ".groups.png"));
+        group.manageConversation("7");
+        social.groupMembersLoaded("7", {{"1","alice","Alice",2,"0"}, {"2","lin",QStringLiteral("林遥"),0,"0"}});
+        auto *roster = group.findChild<QListWidget *>("groupRoster");
+        QVERIFY(roster);
+        roster->setCurrentRow(1);
+        QCoreApplication::processEvents();
+        auto *invite = roster->parentWidget()->findChild<QPushButton *>("primaryButton");
+        QVERIFY(invite && invite->isVisible());
+        if (!path.isEmpty())
+            QVERIFY(group.grab().save(path + ".roster.png"));
+        invite->click();
+        social.friendsLoaded(friends);
+        QCOMPARE(choices->count(), 3);
+        QCOMPARE(choices->item(0)->data(Qt::UserRole).toString(), QStringLiteral("3"));
+        QCOMPARE(selected->count(), 0);
+        QVERIFY(name->isHidden());
+        click(choices, 0);
+        QVERIFY(submit->isEnabled());
+        if (!path.isEmpty())
+            QVERIFY(group.grab().save(path + ".invite.png"));
+        social.groupInvited("7");
+        social.groupMembersLoaded("7", {{"1","alice","Alice",0,"0"}});
+        QVERIFY(!invite->isVisible());
         group.hide();
 
         SettingsDialog settings;
@@ -233,6 +383,12 @@ private slots:
         auto *filter = panel->findChild<QLineEdit *>();
         QVERIFY(membersButton && members && filter);
         QCOMPARE(members->count(), 2);
+        QVERIFY(members->item(0)->icon().isNull());
+        window.setMemberAvatar("2", thumbnailPath);
+        QVERIFY(!members->item(1)->icon().isNull());
+        QVERIFY(members->item(0)->icon().isNull());
+        window.setMemberAvatar("2", {});
+        QVERIFY(members->item(1)->icon().isNull());
         QVERIFY(!panel->isVisible());
         QCoreApplication::processEvents();
 

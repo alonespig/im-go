@@ -157,6 +157,7 @@ if (TARGET Qt6::Test)
 
     qt_add_executable(goim_client_window_tests
         tests/tst_mainwindow.cpp
+        src/managers/AvatarManager.cpp
         src/network/HttpClient.cpp
         src/controllers/SocialController.cpp
         src/managers/SessionManager.cpp

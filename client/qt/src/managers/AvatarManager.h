@@ -14,7 +14,7 @@ class AvatarManager final : public QObject {
 public:
     AvatarManager(HttpClient *http, SessionManager *session, QObject *parent = nullptr);
     void request(const QString &userId);
-    void refresh(const QString &userId);
+    void requestProfile(const QString &userId, const QString &avatarKey);
     void clearAccount();
 
 signals:
@@ -26,5 +26,6 @@ private:
     HttpClient *m_http;
     SessionManager *m_session;
     QSet<QString> m_pending;
-    QHash<QString, QString> m_paths;
+    QHash<QString, QString> m_versions;
+    quint64 m_generation = 0;
 };

@@ -39,6 +39,7 @@ struct ConversationSummary {
     QString lastMessage;
     QDateTime lastMessageAt;
     QString avatarPath;
+    QString peerAvatarKey;
 };
 
 enum class MessageState {
@@ -93,6 +94,7 @@ struct FriendRequestItem {
     QString targetName;
     QString remark;
     int status = 0;
+    QString requesterAvatarKey;
 };
 
 struct GroupMemberItem {
@@ -101,4 +103,5 @@ struct GroupMemberItem {
     QString nickname;
     int role = 0;
     QString joinedSeq;
+    QString avatarKey;
 };

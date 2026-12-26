@@ -4,6 +4,7 @@
 #include "network/HttpClient.h"
 #include "protocol/Protocol.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -22,45 +23,59 @@ QString AvatarManager::cachePath(const QString &userId) const
         return {};
     const QString directory = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
         + QStringLiteral("/accounts/%1/avatars").arg(m_session->tokens().user.id);
-    return QDir(directory).filePath(QStringLiteral("%1.image").arg(userId));
+    const QString version = m_versions.value(userId);
+    if (version.isEmpty() && m_versions.contains(userId))
+        return {};
+    const auto suffix = QCryptographicHash::hash(version.toUtf8(), QCryptographicHash::Sha256).toHex().left(24);
+    return QDir(directory).filePath(QStringLiteral("%1-%2.image").arg(userId, QString::fromLatin1(suffix)));
 }
 
 void AvatarManager::request(const QString &userId)
 {
-    if (!m_session->isAuthenticated() || !parseDecimalId(userId) || m_pending.contains(userId))
+    if (!m_session->isAuthenticated() || !parseDecimalId(userId))
         return;
     const QString path = cachePath(userId);
-    if (path.isEmpty())
+    if (path.isEmpty() || m_pending.contains(path))
         return;
     if (QFileInfo::exists(path)) {
         emit ready(userId, path);
         return;
     }
     QDir().mkpath(QFileInfo(path).absolutePath());
-    m_pending.insert(userId);
+    m_pending.insert(path);
+    const auto generation = m_generation;
     m_http->downloadFile(QStringLiteral("/api/v1/users/%1/avatar").arg(userId), path,
         [](qint64, qint64) {},
-        [this, userId, path](const QString &savedPath) {
-            m_pending.remove(userId);
-            m_paths.insert(userId, savedPath);
-            emit ready(userId, savedPath);
+        [this, userId, path, generation](const QString &savedPath) {
+            if (generation != m_generation)
+                return;
+            m_pending.remove(path);
+            if (cachePath(userId) == path)
+                emit ready(userId, savedPath);
         },
-        [this, userId](int, const QString &) {
-            m_pending.remove(userId);
+        [this, path, generation](int, const QString &) {
+            if (generation == m_generation)
+                m_pending.remove(path);
         });
 }
 
-void AvatarManager::refresh(const QString &userId)
+void AvatarManager::requestProfile(const QString &userId, const QString &avatarKey)
 {
-    const QString path = cachePath(userId);
-    if (!path.isEmpty())
-        QFile::remove(path);
-    m_paths.remove(userId);
-    request(userId);
+    if (!m_session->isAuthenticated() || !parseDecimalId(userId))
+        return;
+    const QString previous = cachePath(userId);
+    m_versions.insert(userId, avatarKey);
+    if (!previous.isEmpty() && previous != cachePath(userId)) {
+        QFile::remove(previous);
+        emit ready(userId, {});
+    }
+    if (!avatarKey.isEmpty())
+        request(userId);
 }
 
 void AvatarManager::clearAccount()
 {
+    ++m_generation;
     m_pending.clear();
-    m_paths.clear();
+    m_versions.clear();
 }

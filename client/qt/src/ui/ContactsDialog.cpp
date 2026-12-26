@@ -189,6 +189,13 @@ void ContactsDialog::setStatus(const QString &message, bool error)
     m_status->setText(message);
 }
 
+void ContactsDialog::setUserAvatar(const QString &userId, const QString &path)
+{
+    Avatar::updateList(m_searchResults, userId, path);
+    Avatar::updateList(m_requests, userId, path, Qt::UserRole + 1);
+    Avatar::updateList(m_friends, userId, path);
+}
+
 void ContactsDialog::updateSearchResults(const QVector<UserProfile> &users)
 {
     if (!isVisible())
@@ -197,7 +204,7 @@ void ContactsDialog::updateSearchResults(const QVector<UserProfile> &users)
     m_selectedUserId.clear();
     m_selectedUser->clear();
     for (const UserProfile &user : users) {
-        auto *item = new QListWidgetItem(QIcon(Avatar::pixmap(32, user.avatarPath, false, user.id)), displayName(user), m_searchResults);
+        auto *item = new QListWidgetItem(QIcon(Avatar::pixmap(32, user.avatarPath)), displayName(user), m_searchResults);
         item->setData(Qt::UserRole, user.id);
     }
     setStatus(users.isEmpty() ? QStringLiteral("未找到匹配用户") : QStringLiteral("找到 %1 位用户").arg(users.size()));
@@ -207,11 +214,12 @@ void ContactsDialog::updateRequests(const QVector<FriendRequestItem> &requests)
 {
     m_requests->clear();
     for (const FriendRequestItem &request : requests) {
-        auto *item = new QListWidgetItem(QIcon(Avatar::pixmap(32, {}, false, request.requesterId)),
+        auto *item = new QListWidgetItem(
             QStringLiteral("%1  ·  %2").arg(request.requesterName.isEmpty() ? request.requesterId : request.requesterName,
                                               request.remark.isEmpty() ? QStringLiteral("无备注") : request.remark),
             m_requests);
         item->setData(Qt::UserRole, request.id);
+        item->setData(Qt::UserRole + 1, request.requesterId);
     }
     setStatus(requests.isEmpty() ? QStringLiteral("暂无待处理好友申请")
                                  : QStringLiteral("有 %1 条待处理好友申请").arg(requests.size()));
@@ -221,7 +229,7 @@ void ContactsDialog::updateFriends(const QVector<UserProfile> &friends)
 {
     m_friends->clear();
     for (const UserProfile &user : friends) {
-        auto *item = new QListWidgetItem(QIcon(Avatar::pixmap(32, user.avatarPath, false, user.id)), displayName(user), m_friends);
+        auto *item = new QListWidgetItem(QIcon(Avatar::pixmap(32, user.avatarPath)), displayName(user), m_friends);
         item->setData(Qt::UserRole, user.id);
     }
 }

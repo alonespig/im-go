@@ -60,11 +60,10 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     const quint64 unread = index.data(ConversationModel::UnreadRole).toULongLong();
 
     const QRect avatar(row.left() + 11, row.top() + 12, 42, 42);
-    Avatar::paint(*painter, avatar, index.data(ConversationModel::AvatarPathRole).toString(),
-                  index.data(ConversationModel::TypeRole).toInt() == 2,
-                  index.data(ConversationModel::PeerIdRole).toString());
-
-    const int textLeft = avatar.right() + 11;
+    const QPixmap image = Avatar::pixmap(avatar.width(), index.data(ConversationModel::AvatarPathRole).toString());
+    if (!image.isNull())
+        painter->drawPixmap(avatar.topLeft(), image);
+    const int textLeft = image.isNull() ? avatar.left() + 3 : avatar.right() + 11;
     const int right = row.right() - 12;
     const QDateTime time = index.data(ConversationModel::LastTimeRole).toDateTime();
     const QString timeText = displayTime(time);

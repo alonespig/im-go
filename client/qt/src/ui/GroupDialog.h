@@ -3,13 +3,16 @@
 #include "protocol/Types.h"
 
 #include <QDialog>
+#include <QSet>
 
 class SocialController;
 class SessionManager;
 class QLabel;
 class QLineEdit;
 class QListWidget;
-class QTabWidget;
+class QListWidgetItem;
+class QPushButton;
+class QStackedWidget;
 
 class GroupDialog final : public QDialog {
     Q_OBJECT
@@ -18,30 +21,46 @@ public:
     GroupDialog(SocialController *social, SessionManager *session, QWidget *parent = nullptr);
     void openCreatePage();
     void manageConversation(const QString &conversationId);
+    void setUserAvatar(const QString &userId, const QString &path);
 
 signals:
     void conversationChanged(const QString &conversationId);
 
 private:
-    QWidget *createCreatePage();
-    QWidget *createManagePage();
-    void setStatus(const QString &message, bool error = false);
-    void addSelectedMember(const QString &userId, const QString &name);
-    void updateSearchResults(const QVector<UserProfile> &users);
+    QWidget *createPicker();
+    QWidget *createManagement();
+    void openPicker();
+    void showManagement();
+    void updateFriends(const QVector<UserProfile> &users);
     void updateMembers(const QString &conversationId, const QVector<GroupMemberItem> &members);
+    void toggleFriend(QListWidgetItem *item);
+    void updateSelection();
+    void updateActions();
+    void filterFriends();
+    void setError(const QString &message);
 
     SocialController *m_social;
     SessionManager *m_session;
-    QTabWidget *m_tabs = nullptr;
-    QLabel *m_status = nullptr;
-    QLineEdit *m_groupName = nullptr;
-    QLineEdit *m_userSearch = nullptr;
-    QListWidget *m_searchResults = nullptr;
-    QListWidget *m_selectedMembers = nullptr;
-    QLabel *m_groupContext = nullptr;
-    QLineEdit *m_inviteSearch = nullptr;
-    QListWidget *m_inviteResults = nullptr;
-    QListWidget *m_members = nullptr;
-    QString m_currentConversationId;
-    int m_selfRole = 0;
+    QStackedWidget *m_pages;
+    QLabel *m_error;
+    QLineEdit *m_groupName;
+    QLineEdit *m_filter;
+    QListWidget *m_friends;
+    QListWidget *m_selected;
+    QLabel *m_friendHint;
+    QLabel *m_selectionHint;
+    QLabel *m_count;
+    QPushButton *m_submit;
+    QLabel *m_memberTitle;
+    QLineEdit *m_memberFilter;
+    QListWidget *m_members;
+    QPushButton *m_invite;
+    QPushButton *m_role;
+    QPushButton *m_remove;
+    QPushButton *m_leave;
+    QString m_conversation;
+    QSet<QString> m_memberIds;
+    int m_selfRole = -1;
+    bool m_loading = false;
+    bool m_submitting = false;
 };

@@ -26,6 +26,7 @@ public:
     MainWindow(ConversationModel *conversations, MessageModel *messages, QWidget *parent = nullptr);
 
     void setCurrentUser(const UserProfile &user);
+    void setMemberAvatar(const QString &userId, const QString &path);
     void setCurrentUserAvatar(const QString &localPath);
     void setGroupMembers(const QString &conversationId, const QVector<GroupMemberItem> &members);
     void groupMembersFailed(const QString &conversationId);

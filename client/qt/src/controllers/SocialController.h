@@ -33,12 +33,16 @@ signals:
     void friendsLoaded(const QVector<UserProfile> &friends);
     void directConversationReady(const ConversationSummary &conversation);
     void groupCreated(const ConversationSummary &conversation);
+    void groupInvited(const QString &conversationId);
+    void groupMemberRemoved(const QString &conversationId, const QString &userId);
     void groupMembersFailed(const QString &conversationId);
     void groupMembersLoaded(const QString &conversationId, const QVector<GroupMemberItem> &members);
     void operationSucceeded(const QString &message);
     void operationFailed(const QString &message);
 
 private:
+    void loadFriendPage(int page, quint64 generation, QVector<UserProfile> friends);
+    quint64 m_friendGeneration = 0;
     HttpClient *m_http;
     SessionManager *m_session;
 };

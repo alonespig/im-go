@@ -162,7 +162,7 @@ QWidget *MainWindow::createNavigation()
     layout->setSpacing(6);
 
     m_currentAvatar = new QLabel(nav);
-    m_currentAvatar->setPixmap(Avatar::pixmap(38));
+    m_currentAvatar->hide();
     m_currentAvatar->setObjectName(QStringLiteral("navAvatar"));
     m_currentAvatar->setAlignment(Qt::AlignCenter);
     m_currentAvatar->setFixedSize(38, 38);
@@ -173,7 +173,7 @@ QWidget *MainWindow::createNavigation()
     group->setExclusive(true);
     m_messagesNav = createNavButton(QStringLiteral("消息"), QStringLiteral("chat"), true);
     m_contactsNav = createNavButton(QStringLiteral("联系人"), QStringLiteral("contact_card"), true);
-    auto *groups = createNavButton(QStringLiteral("群组"), QStringLiteral("people_team"));
+    auto *groups = createNavButton(QStringLiteral("发起群聊"), QStringLiteral("people_team"));
     group->addButton(m_messagesNav, 0);
     group->addButton(m_contactsNav, 1);
     group->addButton(groups, 2);
@@ -480,9 +480,9 @@ void MainWindow::updateChatHeader()
     const auto title = index.data(ConversationModel::PeerNameRole).toString();
     m_chatTitle->setToolTip(title.toHtmlEscaped());
     m_chatTitle->setText(title);
-    m_chatAvatar->setPixmap(Avatar::pixmap(36, index.data(ConversationModel::AvatarPathRole).toString(),
-                                           group, index.data(ConversationModel::PeerIdRole).toString()));
-    m_chatAvatar->show();
+    const QPixmap avatar = Avatar::pixmap(36, index.data(ConversationModel::AvatarPathRole).toString());
+    m_chatAvatar->setPixmap(avatar);
+    m_chatAvatar->setVisible(!avatar.isNull());
     QString detail = group ? QStringLiteral("群聊") : QStringLiteral("单聊");
     if (group && m_memberCount >= 0)
         detail = QStringLiteral("%1 位成员").arg(m_memberCount);
@@ -575,8 +575,8 @@ void MainWindow::setGroupMembers(const QString &conversationId, const QVector<Gr
         names.insert(member.userId, name);
         const QString role = member.role == 2 ? QStringLiteral(" · 群主")
                            : member.role == 1 ? QStringLiteral(" · 管理员") : QString();
-        const QIcon icon(Avatar::pixmap(28, {}, false, member.userId));
-        auto *item = new QListWidgetItem(icon, name + role, m_members);
+        auto *item = new QListWidgetItem(name + role, m_members);
+        item->setData(Qt::UserRole + 1, member.userId);
         const QString detail = name + role + QStringLiteral("  @") + member.username;
         item->setData(Qt::UserRole, detail);
         item->setToolTip(detail.toHtmlEscaped());
@@ -585,6 +585,11 @@ void MainWindow::setGroupMembers(const QString &conversationId, const QVector<Gr
     m_messageDelegate->setSenderNames(names);
     m_messageList->doItemsLayout();
     updateChatHeader();
+}
+
+void MainWindow::setMemberAvatar(const QString &userId, const QString &path)
+{
+    Avatar::updateList(m_members, userId, path, Qt::UserRole + 1);
 }
 
 void MainWindow::groupMembersFailed(const QString &conversationId)
@@ -599,7 +604,7 @@ void MainWindow::setCurrentUser(const UserProfile &user)
 {
     const QString displayName = user.nickname.isEmpty() ? user.username : user.nickname;
     m_currentAvatar->setToolTip(displayName.toHtmlEscaped());
-    m_currentAvatar->setPixmap(Avatar::pixmap(38, user.avatarPath, false, user.id));
+    setCurrentUserAvatar(user.avatarPath);
     if (m_messageDelegate)
         m_messageDelegate->setCurrentUserId(user.id);
     setWindowTitle(QStringLiteral("GoIM — %1").arg(displayName));
@@ -607,9 +612,9 @@ void MainWindow::setCurrentUser(const UserProfile &user)
 
 void MainWindow::setCurrentUserAvatar(const QString &localPath)
 {
-    if (!m_currentAvatar || localPath.isEmpty())
-        return;
-    m_currentAvatar->setPixmap(Avatar::pixmap(38, localPath));
+    const QPixmap image = Avatar::pixmap(38, localPath);
+    m_currentAvatar->setPixmap(image);
+    m_currentAvatar->setVisible(!image.isNull());
 }
 
 void MainWindow::setRealtimeStatus(const QString &status)
@@ -710,7 +715,7 @@ void MainWindow::resetForAccountChange()
     m_members->clear();
     m_memberSearch->clear();
     m_search->clear();
-    m_currentAvatar->setPixmap(Avatar::pixmap(38));
+    m_currentAvatar->hide();
     m_currentAvatar->setToolTip({});
     m_chatAvatar->hide();
     m_imageButton->setEnabled(false);

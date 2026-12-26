@@ -27,6 +27,7 @@ ConversationSummary parseConversation(const QJsonObject &object)
     summary.name = object.value(QStringLiteral("name")).toString();
     const QJsonObject peer = object.value(QStringLiteral("peer")).toObject();
     summary.peerId = peer.value(QStringLiteral("id")).toString();
+    summary.peerAvatarKey = peer.value(QStringLiteral("avatar_key")).toString();
     summary.peerName = peer.value(QStringLiteral("nickname")).toString();
     if (summary.peerName.isEmpty())
         summary.peerName = peer.value(QStringLiteral("username")).toString();
@@ -45,6 +46,10 @@ SocialController::SocialController(HttpClient *http, SessionManager *session, QO
     , m_http(http)
     , m_session(session)
 {
+    connect(session, &SessionManager::sessionChanged, this, [this]() {
+        if (!m_session->isAuthenticated())
+            ++m_friendGeneration;
+    });
 }
 
 void SocialController::searchUsers(const QString &keyword)
@@ -83,6 +88,7 @@ void SocialController::loadIncomingRequests()
                 item.remark = object.value(QStringLiteral("remark")).toString();
                 item.status = object.value(QStringLiteral("status")).toInt();
                 const QJsonObject requester = object.value(QStringLiteral("requester")).toObject();
+                item.requesterAvatarKey = requester.value(QStringLiteral("avatar_key")).toString();
                 item.requesterName = requester.value(QStringLiteral("nickname")).toString();
                 if (item.requesterName.isEmpty())
                     item.requesterName = requester.value(QStringLiteral("username")).toString();
@@ -116,14 +122,28 @@ void SocialController::respondFriendRequest(const QString &requestId, const QStr
 
 void SocialController::loadFriends()
 {
-    m_http->getJson(QStringLiteral("/api/v1/friends?page=1&page_size=100"),
-        [this](const QJsonObject &page) {
-            QVector<UserProfile> friends;
-            for (const QJsonValue &value : page.value(QStringLiteral("items")).toArray())
+    loadFriendPage(1, ++m_friendGeneration, {});
+}
+
+void SocialController::loadFriendPage(int number, quint64 generation, QVector<UserProfile> friends)
+{
+    m_http->getJson(QStringLiteral("/api/v1/friends?page=%1&page_size=100").arg(number),
+        [this, number, generation, friends = std::move(friends)](const QJsonObject &page) mutable {
+            if (generation != m_friendGeneration)
+                return;
+            const auto items = page.value(QStringLiteral("items")).toArray();
+            for (const auto &value : items)
                 friends.append(parseUser(value.toObject()));
+            if (!items.isEmpty() && friends.size() < page.value(QStringLiteral("total")).toInteger()) {
+                loadFriendPage(number + 1, generation, std::move(friends));
+                return;
+            }
             emit friendsLoaded(friends);
         },
-        [this](int, const QString &message) { emit operationFailed(message); });
+        [this, generation](int, const QString &message) {
+            if (generation == m_friendGeneration)
+                emit operationFailed(message);
+        });
 }
 
 void SocialController::removeFriend(const QString &friendId)
@@ -156,7 +176,9 @@ void SocialController::createGroup(const QString &name, const QStringList &membe
 void SocialController::loadGroupMembers(const QString &conversationId)
 {
     m_http->getJsonValue(QStringLiteral("/api/v1/conversations/%1/members").arg(conversationId),
-        [this, conversationId](const QJsonValue &value) {
+        [this, conversationId, account = m_session->tokens().user.id](const QJsonValue &value) {
+            if (account != m_session->tokens().user.id)
+                return;
             QVector<GroupMemberItem> members;
             for (const QJsonValue &entry : value.toArray()) {
                 const QJsonObject object = entry.toObject();
@@ -164,6 +186,7 @@ void SocialController::loadGroupMembers(const QString &conversationId)
                 member.userId = object.value(QStringLiteral("user_id")).toString();
                 member.username = object.value(QStringLiteral("username")).toString();
                 member.nickname = object.value(QStringLiteral("nickname")).toString();
+                member.avatarKey = object.value(QStringLiteral("avatar_key")).toString();
                 member.role = object.value(QStringLiteral("role")).toInt();
                 member.joinedSeq = object.value(QStringLiteral("joined_seq")).toString();
                 members.append(member);
@@ -181,6 +204,7 @@ void SocialController::inviteGroupMembers(const QString &conversationId, const Q
     m_http->postJson(QStringLiteral("/api/v1/conversations/%1/members").arg(conversationId),
         QJsonObject{{QStringLiteral("member_ids"), QJsonArray::fromStringList(memberIds)}},
         [this, conversationId](const QJsonObject &) {
+            emit groupInvited(conversationId);
             emit operationSucceeded(QStringLiteral("已邀请群成员"));
             loadGroupMembers(conversationId);
         },
@@ -190,9 +214,11 @@ void SocialController::inviteGroupMembers(const QString &conversationId, const Q
 void SocialController::removeGroupMember(const QString &conversationId, const QString &userId)
 {
     m_http->deleteJson(QStringLiteral("/api/v1/conversations/%1/members/%2").arg(conversationId, userId),
-        [this, conversationId](const QJsonObject &) {
+        [this, conversationId, userId](const QJsonObject &) {
+            emit groupMemberRemoved(conversationId, userId);
             emit operationSucceeded(QStringLiteral("已更新群成员"));
-            loadGroupMembers(conversationId);
+            if (userId != m_session->tokens().user.id)
+                loadGroupMembers(conversationId);
         },
         [this](int, const QString &message) { emit operationFailed(message); });
 }

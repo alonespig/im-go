@@ -20,7 +20,6 @@ namespace {
 constexpr int kHorizontalMargin = 32;
 constexpr int kVerticalMargin = 7;
 constexpr int kAvatarSize = 32;
-constexpr int kAvatarGap = 10;
 constexpr int kSeparatorHeight = 20;
 constexpr int kBubblePadding = 10;
 constexpr int kMetaHeight = 18;
@@ -175,13 +174,14 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
                                   kSeparatorHeight);
         contentTop = static_cast<int>(result.separator.bottom()) + 12;
     }
+    const int avatarSpace = index.data(MessageModel::AvatarPathRole).toString().isEmpty() ? 0 : kAvatarSize + 10;
     const int availableWidth = qMax(100, viewportWidth - 2 * kHorizontalMargin
-                                             - kAvatarSize - kAvatarGap);
+                                             - avatarSpace);
     const int maxBubbleWidth = qMax(104, qMin(availableWidth, qRound(availableWidth * 0.72)));
     if (!result.outgoing)
         result.senderName = m_names.value(index.data(MessageModel::SenderIdRole).toString());
     if (!result.senderName.isEmpty())
-        result.sender = QRectF(option.rect.left() + kHorizontalMargin + kAvatarSize + kAvatarGap,
+        result.sender = QRectF(option.rect.left() + kHorizontalMargin + avatarSpace,
                                contentTop, availableWidth, 18);
     const int top = contentTop + (result.sender.isNull() ? 0 : 21);
 
@@ -195,8 +195,8 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
         const int imageWidth = qMax(110, imageSize.width());
         const int imageHeight = qMax(90, imageSize.height());
         const qreal x = result.outgoing
-            ? option.rect.right() - kHorizontalMargin - kAvatarSize - kAvatarGap - imageWidth
-            : option.rect.left() + kHorizontalMargin + kAvatarSize + kAvatarGap;
+            ? option.rect.right() - kHorizontalMargin - avatarSpace - imageWidth
+            : option.rect.left() + kHorizontalMargin + avatarSpace;
         result.bubble = QRectF(x, top, imageWidth, imageHeight);
         result.thumbnail = result.bubble;
         result.avatar = result.outgoing
@@ -220,8 +220,8 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
         const int progressHeight = progress >= 0 && progress < 100 ? 10 : 0;
         const int bubbleHeight = 60 + progressHeight;
         const qreal x = result.outgoing
-            ? option.rect.right() - kHorizontalMargin - kAvatarSize - kAvatarGap - cardWidth
-            : option.rect.left() + kHorizontalMargin + kAvatarSize + kAvatarGap;
+            ? option.rect.right() - kHorizontalMargin - avatarSpace - cardWidth
+            : option.rect.left() + kHorizontalMargin + avatarSpace;
         result.bubble = QRectF(x, top, cardWidth, bubbleHeight);
         result.avatar = result.outgoing
             ? QRectF(option.rect.right() - kHorizontalMargin - kAvatarSize, top + 1, kAvatarSize, kAvatarSize)
@@ -251,8 +251,8 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
     const int bubbleWidth = qMin(maxBubbleWidth, contentWidth + 2 * kBubblePadding);
     const int bubbleHeight = textHeight + 2 * kBubblePadding;
     const qreal x = result.outgoing
-        ? option.rect.right() - kHorizontalMargin - kAvatarSize - kAvatarGap - bubbleWidth
-        : option.rect.left() + kHorizontalMargin + kAvatarSize + kAvatarGap;
+        ? option.rect.right() - kHorizontalMargin - avatarSpace - bubbleWidth
+        : option.rect.left() + kHorizontalMargin + avatarSpace;
     result.bubble = QRectF(x, top, bubbleWidth, bubbleHeight);
     result.avatar = result.outgoing
         ? QRectF(option.rect.right() - kHorizontalMargin - kAvatarSize, top + 1, kAvatarSize, kAvatarSize)
@@ -300,8 +300,9 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
             painter->drawLine(QPointF(rightStart, lineY), QPointF(qMin(metrics.separator.right(), rightStart + 34), lineY));
     }
 
-    Avatar::paint(*painter, metrics.avatar, index.data(MessageModel::AvatarPathRole).toString(),
-                  false, index.data(MessageModel::SenderIdRole).toString());
+    const QPixmap avatar = Avatar::pixmap(kAvatarSize, index.data(MessageModel::AvatarPathRole).toString());
+    if (!avatar.isNull())
+        painter->drawPixmap(metrics.avatar.topLeft(), avatar);
     if (!metrics.sender.isNull()) {
         QFont font = option.font;
         font.setPixelSize(12);

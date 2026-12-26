@@ -179,6 +179,14 @@ QListWidget#members, QListView#conversationList, QListView#messageList {
     outline: none;
 }
 QListWidget#members::item { padding: 6px 0; }
+
+QDialog#groupDialog { background: palette(base); }
+QFrame#friendColumn { background: palette(base); border-right: 1px solid palette(mid); }
+QDialog#groupDialog QListWidget { border: none; padding: 0; }
+QDialog#groupDialog QListWidget::item { padding: 0; }
+QDialog#groupDialog QLineEdit { min-height: 32px; }
+QDialog#groupDialog QPushButton { min-height: 32px; }
+QDialog#groupDialog QPushButton#leaveGroup { color: @error; }
 QListView#messageList { padding: 8px 0; font-size: 14px; }
 
 QProgressBar {

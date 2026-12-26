@@ -834,3 +834,10 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 临时实例多次短连接时遇到共享内存连接错误，改为批量执行示例 SQL 后通过。验证了反向重复申请、拒绝后再次申请、好友 ID 顺序、单聊映射、回执上限（已读不能超过送达）、消息去重、会话序号和 Outbox 唯一约束。示例查得 1 条未读。已清理临时库，未接触业务数据。
 - 用 `node --input-type=module` 调用 Mermaid 与 jsdom，4 张流程图、1 张表关系图的语法和 SVG 结构、JSON 示例及 65 处链接与锚点校验通过。未检查各 Markdown 阅读器的实际排版。
 - 在 `server/` 首次执行 `go test -count=1 ./...` 时，工作区内群组服务构造函数与调用方参数暂时不一致。两处同步后重新执行该命令及 `go vet ./...`、`go build ./...` 均通过。本次只修改文档，未启用 Go 外部服务集成测试或复测跨节点收发。
+
+## 真实头像与好友建群窗口
+
+- Qt 移除彩色人形占位。导航、会话、消息、联系人、群成员侧栏和选人窗口复用鉴权下载，按账号及头像 Key 缓存。无图时仅显示姓名。登录后仍可在设置更换头像。
+- 建群和邀请共用左右双栏，分页加载本人好友，支持本地筛选、鼠标或空格多选、移除和人数限制。排除自己、停用账号、重复和已在群中的好友。成员管理独立展示角色，按权限提供操作。
+- 在仓库根目录执行 `cmake --build client/qt/build-avatar -j 4` 和 PowerShell 7 的 `& .\scripts/build-client.ps1 -BuildDir client\qt\build-avatar`，构建部署及 Windows 原生 Qt 测试 7/7 通过。窗口用例使用本机 HTTP 测试服务验证图片下载、缓存去重和版本切换，检查了注册、建群、邀请、群成员管理和聊天侧栏的实际窗口截图。首次筛选测试误选了管理页的搜索框，修正查找范围后通过。
+- 在 server 通过 `python -X utf8 -` 启动仅监听本机随机端口的临时 MySQL 8.0.43，执行 `go test -count=1 -v ./internal/repository -run 'TestGroupMembershipRoleAndJoinedSequenceBoundaries|TestAuthServiceWithMySQLRepositories'`，两项通过，临时实例已关闭。对象存储使用隔离测试替身，未连接真实 Bucket 或复测双节点互发。
