@@ -119,11 +119,14 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 
 | 方法 | 路径 | 请求 | 说明 |
 | --- | --- | --- | --- |
-| POST | `/conversations/group` | `name`、`member_ids` 字符串数组 | 201 返回群会话摘要；至少邀请 1 人，成员总数不超过 100 |
+| POST | `/conversations/group` | `name`、`member_ids` 字符串数组、可选 `avatar`（图片原始字节的标准 Base64） | 201 返回群会话摘要，至少邀请 1 人，成员总数不超过 100 |
+| GET | `/conversations/{id}/avatar` | — | 仅当前群成员可读取群头像图片，未设置时返回文件不存在 |
 | GET | `/conversations/{id}/members` | — | 当前成员可查询，返回 `user_id/username/nickname/avatar_key/role/joined_seq` |
 | POST | `/conversations/{id}/members` | `member_ids` | 群主或管理员邀请；已在群成员幂等跳过 |
 | DELETE | `/conversations/{id}/members/{uid}` | — | `uid=自己` 为退群，否则为移除；群主不能未转让直接退出 |
 | PATCH | `/conversations/{id}/members/{uid}` | `{"role":0}` 或 `{"role":1}` | 仅群主可设置/取消管理员 |
+
+创建群聊的 JSON 上限为 7 MiB，头像不超过 5 MiB，格式与尺寸限制同注册头像。群头像由服务端写入 MinIO，建群失败时尝试清理新对象。创建结果与会话列表的 `avatar_key` 用于区分版本，客户端通过群头像接口取图。省略 `avatar` 时使用成员头像拼图，旧群无需迁移。
 
 建群时被选人必须是创建者的有效好友。群主或管理员邀请新成员时只认邀请人本人的好友，已在群的成员跳过。若混入非好友，整批请求返回 `13001 / HTTP 403`，不会部分加入。群成员的 `avatar_key` 为空时只显示姓名，有值时按用户 ID 下载头像。
 

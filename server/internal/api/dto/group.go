@@ -3,6 +3,7 @@ package dto
 // CreateGroupRequest 是创建群聊请求体。
 type CreateGroupRequest struct {
 	Name      string   `json:"name"`
+	Avatar    []byte   `json:"avatar,omitempty"`
 	MemberIDs []string `json:"member_ids"`
 }
 

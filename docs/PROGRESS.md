@@ -884,3 +884,9 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 消息入口显示所有会话未读总数，已读、移除会话或退出后同步更新。好友申请每 2 秒复核，恢复前台和 WebSocket 就绪时主动查询。会话选中背景贴边，圆角 2 px。
 - 固定 Enter 发送、Shift+Enter 换行，用输入法预编辑事件保护中文候选操作。去掉快捷键选项和常驻提示。设置页显示本人真实头像，资料页隐藏用户及群 ID。
 - `cmake --build client/qt/build-contacts -j 4`、`goim_client_window_tests.exe` 和 `ctest --test-dir client/qt/build-contacts --output-on-failure` 通过，CTest 7/7。检查原生窗口测试截图和模拟请求，未用真实账号互发验证。
+
+### 2026-12-27 · 可选群头像服务端接口
+
+- 建群接口接受可选 Base64 头像，按现有图片限制校验并写入 MinIO。新群写入已有头像字段，数据库事务失败则尝试删除新对象。只允许当前成员通过群头像接口读取。未提供图片时仍支持客户端拼图。
+- 在 server 运行 `gofmt`、`go build -o bin/goim.exe .`、`go test ./...` 及 `go test ./internal/service -run TestGroup -v` 均成功。测试使用对象存储替身，覆盖非法图片、回滚清理、成员及非成员读取。未对真实 MinIO 执行写入，未做真实双节点联调。
+- 接口说明已更新至 docs/API.md。使用自定义头像前需更新运行中的服务端，无需改表。

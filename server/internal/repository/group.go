@@ -20,6 +20,7 @@ type GroupMemberDetails struct {
 
 // GroupRepository 定义群会话与成员边界的持久化契约。
 type GroupRepository interface {
+	FindGroupForMember(ctx context.Context, conversationID, userID uint64) (*model.Conversation, error)
 	LockActiveFriends(ctx context.Context, actorID uint64, ids []uint64) (bool, error)
 	LockConversation(ctx context.Context, conversationID uint64) (*model.Conversation, error)
 	FindMember(ctx context.Context, conversationID, userID uint64) (*model.ConversationMember, error)
@@ -57,6 +58,22 @@ func (r *groupRepository) LockActiveFriends(ctx context.Context, actorID uint64,
 		return false, fmt.Errorf("lock group invitees: %w", err)
 	}
 	return len(matched) == len(ids), nil
+}
+
+// FindGroupForMember 限定群聊类型和有效成员，退出的成员不能继续下载群头像。
+func (r *groupRepository) FindGroupForMember(ctx context.Context, conversationID, userID uint64) (*model.Conversation, error) {
+	var group model.Conversation
+	err := databaseFor(ctx, r.db).Table("conversations AS c").Select("c.*").
+		Joins("JOIN conversation_members AS m ON m.conversation_id = c.id").
+		Where("c.id = ? AND c.type = ? AND m.user_id = ? AND m.left_seq IS NULL", conversationID, model.ConversationTypeGroup, userID).
+		Take(&group).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find group for member: %w", err)
+	}
+	return &group, nil
 }
 
 func (r *groupRepository) LockConversation(ctx context.Context, conversationID uint64) (*model.Conversation, error) {

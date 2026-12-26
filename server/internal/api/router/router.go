@@ -89,7 +89,7 @@ func registerPublicRoutes(v1 *gin.RouterGroup, opts Options) {
 
 // registerAuthenticatedRoutes installs endpoints behind the Auth middleware.
 func registerAuthenticatedRoutes(v1 *gin.RouterGroup, opts Options) {
-	if opts.Auth == nil && opts.Users == nil && opts.Friends == nil && opts.Conversations == nil && opts.Files == nil {
+	if opts.Auth == nil && opts.Users == nil && opts.Friends == nil && opts.Conversations == nil && opts.Groups == nil && opts.Files == nil {
 		return
 	}
 	authed := v1.Group("",
@@ -121,7 +121,9 @@ func registerAuthenticatedRoutes(v1 *gin.RouterGroup, opts Options) {
 		authed.GET("/conversations/:id/messages", opts.Messages.History)
 	}
 	if opts.Groups != nil {
-		authed.POST("/conversations/group", opts.Groups.Create)
+		v1.POST("/conversations/group", middleware.Auth(opts.Authenticator),
+			middleware.BodyLimit(middleware.MaxRegistrationBytes), opts.Groups.Create)
+		authed.GET("/conversations/:id/avatar", opts.Groups.Avatar)
 		authed.GET("/conversations/:id/members", opts.Groups.ListMembers)
 		authed.POST("/conversations/:id/members", opts.Groups.Invite)
 		authed.DELETE("/conversations/:id/members/:uid", opts.Groups.Remove)

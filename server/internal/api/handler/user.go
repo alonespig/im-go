@@ -77,6 +77,10 @@ func (h *UserHandler) Avatar(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	writeAvatar(c, avatar)
+}
+
+func writeAvatar(c *gin.Context, avatar *service.AvatarDownload) {
 	defer avatar.Reader.Close()
 	c.Header("Content-Type", avatar.Mime)
 	c.Header("Content-Length", strconv.FormatInt(avatar.Size, 10))

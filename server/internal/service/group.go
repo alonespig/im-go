@@ -19,9 +19,10 @@ const (
 
 // GroupService 实现群创建、成员加入边界、移除/退出与角色管理。
 type GroupService struct {
-	groups repository.GroupRepository
-	tx     repository.Transactor
-	now    func() time.Time
+	objects ObjectStore
+	groups  repository.GroupRepository
+	tx      repository.Transactor
+	now     func() time.Time
 }
 
 // NewGroupService 装配群组服务。
@@ -29,8 +30,18 @@ func NewGroupService(groups repository.GroupRepository, tx repository.Transactor
 	return &GroupService{groups: groups, tx: tx, now: time.Now}
 }
 
+// SetObjectStore 绑定群头像与个人头像共用的对象存储。
+func (s *GroupService) SetObjectStore(objects ObjectStore) {
+	s.objects = objects
+}
+
 // Create 创建群聊并把群主与初始成员在同一事务中写入，成员总数不超过 100。
 func (s *GroupService) Create(ctx context.Context, ownerID uint64, name string, memberIDs []uint64) (*model.Conversation, error) {
+	return s.CreateWithAvatar(ctx, ownerID, name, memberIDs, nil)
+}
+
+// CreateWithAvatar 创建群聊并保存可选的自定义头像。对象存储操作不占用数据库事务。
+func (s *GroupService) CreateWithAvatar(ctx context.Context, ownerID uint64, name string, memberIDs []uint64, avatar []byte) (*model.Conversation, error) {
 	if ownerID == 0 {
 		return nil, errcode.ErrUnauthenticated
 	}
@@ -48,6 +59,14 @@ func (s *GroupService) Create(ctx context.Context, ownerID uint64, name string, 
 	if len(members)+1 > MaxGroupMembers {
 		return nil, errcode.ErrGroupFull
 	}
+	var key *string
+	if avatar != nil {
+		stored, err := storeAvatar(ctx, s.objects, "groups", avatar)
+		if err != nil {
+			return nil, err
+		}
+		key = &stored
+	}
 	var conversation *model.Conversation
 	err = s.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
 		if err := s.requireFriends(txCtx, ownerID, members); err != nil {
@@ -56,7 +75,7 @@ func (s *GroupService) Create(ctx context.Context, ownerID uint64, name string, 
 		now := s.now().UTC()
 		owner := ownerID
 		conversation = &model.Conversation{
-			Type: model.ConversationTypeGroup, Name: &name, OwnerID: &owner,
+			Type: model.ConversationTypeGroup, Name: &name, OwnerID: &owner, AvatarKey: key,
 			NextSeq: 1, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := s.groups.CreateGroup(txCtx, conversation); err != nil {
@@ -79,9 +98,31 @@ func (s *GroupService) Create(ctx context.Context, ownerID uint64, name string, 
 		return nil
 	})
 	if err != nil {
+		if key != nil {
+			removeAvatar(s.objects, *key)
+		}
 		return nil, err
 	}
 	return conversation, nil
+}
+
+// Avatar 读取当前群成员有权访问的头像，未设置时由客户端使用成员拼图。
+func (s *GroupService) Avatar(ctx context.Context, id, userID uint64) (*AvatarDownload, error) {
+	group, err := s.groups.FindGroupForMember(ctx, id, userID)
+	if errors.Is(err, repository.ErrNotFound) {
+		return nil, errcode.ErrGroupNotMember
+	}
+	if err != nil {
+		return nil, err
+	}
+	if group.AvatarKey == nil || *group.AvatarKey == "" || s.objects == nil {
+		return nil, errcode.ErrFileNotFound
+	}
+	reader, size, mime, err := s.objects.Open(ctx, *group.AvatarKey)
+	if err != nil {
+		return nil, errcode.ErrFileNotFound.Wrap(err)
+	}
+	return &AvatarDownload{Reader: reader, Size: size, Mime: mime}, nil
 }
 
 // Invite 由群主或管理员邀请成员；新成员 joined_seq 设置为当前 next_seq-1，只能看到之后的消息。

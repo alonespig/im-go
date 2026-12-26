@@ -41,7 +41,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	conversation, err := h.groups.Create(c.Request.Context(), userID, request.Name, memberIDs)
+	conversation, err := h.groups.CreateWithAvatar(c.Request.Context(), userID, request.Name, memberIDs, request.Avatar)
 	if err != nil {
 		response.Fail(c, err)
 		return
@@ -52,6 +52,26 @@ func (h *GroupHandler) Create(c *gin.Context) {
 			ConversationID: conversation.ID, UserID: userID, Role: model.MemberRoleOwner,
 		},
 	}))
+}
+
+// Avatar 只向当前成员提供自定义群头像。
+func (h *GroupHandler) Avatar(c *gin.Context) {
+	userID, ok := middleware.CurrentUserID(c)
+	if !ok {
+		response.Fail(c, errcode.ErrUnauthenticated)
+		return
+	}
+	id, err := parseID(c.Param("id"), "id")
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	avatar, err := h.groups.Avatar(c.Request.Context(), id, userID)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	writeAvatar(c, avatar)
 }
 
 // ListMembers 返回群当前成员及角色。
