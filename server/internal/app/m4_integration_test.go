@@ -22,6 +22,7 @@ import (
 	gormlogger "gorm.io/gorm/logger"
 
 	"goim/internal/app"
+	"goim/internal/testutil"
 	"goim/pkg/config"
 	"goim/pkg/logger"
 )
@@ -74,6 +75,7 @@ func TestTwoNodesExchangeMessageThroughOutboxKafkaAndRedis(t *testing.T) {
 	runID := time.Now().UnixNano()
 	groupID := fmt.Sprintf("im-dispatch-test-%d", runID)
 	topic := fmt.Sprintf("im.message.created.test-%d", runID)
+	avatars := testutil.AvatarStore(t)
 	makeConfig := func(nodeID string, port int) *config.Config {
 		return &config.Config{
 			Server: config.ServerConfig{Port: port, Mode: "test", NodeID: nodeID},
@@ -85,9 +87,7 @@ func TestTwoNodesExchangeMessageThroughOutboxKafkaAndRedis(t *testing.T) {
 			Kafka: config.KafkaConfig{
 				Brokers: strings.Split(kafkaBrokers, ","), Topic: topic, GroupID: groupID,
 			},
-			Minio: config.MinioConfig{
-				Endpoint: "127.0.0.1:9000", AccessKey: "test-only", SecretKey: "test-only", Bucket: "im-files",
-			},
+			Minio:  avatars,
 			JWT:    config.JWTConfig{Secret: "integration-test-jwt-secret-32-bytes", Expire: time.Hour},
 			Logger: config.LoggerConfig{Level: "error", Format: "console"},
 		}
@@ -275,7 +275,7 @@ func requestJSON(t *testing.T, method, base, path, token string, body any) (int,
 func registerUser(t *testing.T, base, username, nickname, password string) string {
 	t.Helper()
 	status, result := requestJSON(t, http.MethodPost, base, "/api/v1/auth/register", "",
-		map[string]any{"username": username, "password": password, "nickname": nickname})
+		map[string]any{"username": username, "password": password, "nickname": nickname, "avatar": testutil.Avatar()})
 	if status != http.StatusCreated || result.Code != 0 {
 		t.Fatalf("注册 %s 失败: status=%d result=%+v", username, status, result)
 	}

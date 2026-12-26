@@ -71,7 +71,7 @@ func registerPublicRoutes(v1 *gin.RouterGroup, opts Options) {
 		return
 	}
 	v1.POST("/auth/register",
-		middleware.BodyLimit(middleware.MaxJSONBodyBytes),
+		middleware.BodyLimit(middleware.MaxRegistrationBytes),
 		middleware.RateLimit(opts.Limiter, middleware.RegisterRateLimitPerIP, middleware.AuthRateLimitWindow, middleware.ClientIPRateLimitKey("register")),
 		opts.Auth.Register,
 	)

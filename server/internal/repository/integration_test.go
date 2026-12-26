@@ -22,6 +22,7 @@ import (
 	"goim/internal/model"
 	"goim/internal/repository"
 	"goim/internal/service"
+	"goim/internal/testutil"
 	"goim/pkg/errcode"
 	"goim/pkg/jwt"
 	"goim/pkg/utils"
@@ -459,11 +460,12 @@ func TestAuthServiceWithMySQLRepositories(t *testing.T) {
 	sessionRepo := repository.NewSessionRepository(db)
 	tokens := jwt.NewManager("integration-test-secret-not-for-production", time.Hour)
 	authSvc := service.NewAuthService(userRepo, sessionRepo, tokens)
+	authSvc.SetObjectStore(&testObjectStore{objects: make(map[string][]byte)})
 	userSvc := service.NewUserService(userRepo)
 
 	username := prefix + "user"
 	password := "correct-horse-1"
-	registered, err := authSvc.Register(ctx, strings.ToUpper(username), password, "Integration User")
+	registered, err := authSvc.Register(ctx, strings.ToUpper(username), password, "Integration User", testutil.Avatar())
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
@@ -485,7 +487,7 @@ func TestAuthServiceWithMySQLRepositories(t *testing.T) {
 	}
 
 	// Usernames are normalized, so the uppercase form is a duplicate.
-	if _, err := authSvc.Register(ctx, strings.ToUpper(username), password, "Again"); !errors.Is(err, errcode.ErrUsernameExists) {
+	if _, err := authSvc.Register(ctx, strings.ToUpper(username), password, "Again", testutil.Avatar()); !errors.Is(err, errcode.ErrUsernameExists) {
 		t.Fatalf("duplicate register error = %v, want ErrUsernameExists", err)
 	}
 

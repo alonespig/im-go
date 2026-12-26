@@ -102,7 +102,7 @@ QWidget *LoginWindow::createRegisterPage()
     avatarRow->addWidget(m_avatarPreview);
     auto *options = new QVBoxLayout;
     options->setSpacing(4);
-    options->addWidget(new QLabel(QStringLiteral("个人头像（选填）"), page));
+    options->addWidget(new QLabel(QStringLiteral("个人头像（必填）"), page));
     auto *actions = new QHBoxLayout;
     m_chooseAvatar = new QPushButton(page);
     m_chooseAvatar->setObjectName(QStringLiteral("chooseAvatar"));
@@ -174,7 +174,8 @@ void LoginWindow::clearAvatar()
     m_avatar.clear();
     m_chooseAvatar->setText(QStringLiteral("从本机选择头像"));
     m_removeAvatar->hide();
-    m_avatarPreview->setPixmap(Theme::glyph(QStringLiteral("person_24_regular"), Theme::secondary, 26));
+    m_avatarPreview->clear();
+    m_avatarPreview->hide();
 }
 
 void LoginWindow::loadAvatar(const QString &path)
@@ -217,6 +218,7 @@ void LoginWindow::loadAvatar(const QString &path)
     QPixmap preview = QPixmap::fromImage(square.scaled(108, 108, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     preview.setDevicePixelRatio(2);
     m_avatarPreview->setPixmap(preview);
+    m_avatarPreview->show();
     // 上传预览时读取的原始内容，避免提交时路径指向其他文件。
     m_avatar = std::move(bytes);
     m_removeAvatar->show();
@@ -241,6 +243,11 @@ void LoginWindow::submitRegistration()
 {
     if (m_busy)
         return;
+    if (m_avatar.isEmpty()) {
+        showMessage(QStringLiteral("请选择个人头像"), true);
+        m_chooseAvatar->setFocus();
+        return;
+    }
     const QString username = m_registerUsername->text().trimmed();
     if (username.isEmpty() || m_registerPassword->text().isEmpty()) {
         showMessage(QStringLiteral("请输入用户名和密码"), true);
@@ -287,11 +294,10 @@ void LoginWindow::showMessage(const QString &message, bool error)
     m_message->setVisible(!message.isEmpty());
 }
 
-void LoginWindow::registrationSucceeded(bool avatarFailed)
+void LoginWindow::registrationSucceeded()
 {
     m_loginUsername->setText(m_registerUsername->text().trimmed());
     m_loginPassword->clear();
     switchPage(0);
-    showMessage(avatarFailed ? QStringLiteral("注册成功，头像上传未完成。请登录后在设置中更换头像。")
-                             : QStringLiteral("注册成功，请使用新账号登录"), avatarFailed);
+    showMessage(QStringLiteral("注册成功，请使用新账号登录"), false);
 }

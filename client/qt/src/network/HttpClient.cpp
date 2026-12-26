@@ -171,19 +171,6 @@ QNetworkReply *HttpClient::uploadFile(const QString &path, const QString &localF
     return postMultipart(path, multiPart, std::move(onProgress), std::move(onSuccess), std::move(onError));
 }
 
-void HttpClient::uploadAvatar(const QByteArray &image, SuccessHandler onSuccess, ErrorHandler onError)
-{
-    auto *multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
-    QHttpPart part;
-    const auto mime = QMimeDatabase().mimeTypeForData(image);
-    part.setHeader(QNetworkRequest::ContentDispositionHeader,
-                   QStringLiteral("form-data; name=\"file\"; filename=\"avatar.%1\"").arg(mime.preferredSuffix()));
-    part.setHeader(QNetworkRequest::ContentTypeHeader, mime.name());
-    part.setBody(image);
-    multiPart->append(part);
-    postMultipart(QStringLiteral("/api/v1/users/me/avatar"), multiPart, {}, std::move(onSuccess), std::move(onError));
-}
-
 QNetworkReply *HttpClient::postMultipart(const QString &path, QHttpMultiPart *multiPart,
                                           ProgressHandler onProgress, SuccessHandler onSuccess, ErrorHandler onError)
 {

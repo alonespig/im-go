@@ -28,7 +28,7 @@ private slots:
         auto *page = window.findChild<QStackedWidget *>()->currentWidget();
         auto *choose = page->findChild<QPushButton *>("chooseAvatar");
         QVERIFY(choose && choose->isVisible());
-        QVERIFY(!page->findChild<QLabel *>("avatarPreview")->pixmap().isNull());
+        QVERIFY(page->findChild<QLabel *>("avatarPreview")->isHidden());
         QCOMPARE(choose->palette().color(QPalette::ButtonText), Theme::accent);
         const QString preview = qEnvironmentVariable("GOIM_REGISTER_PREVIEW_PATH");
         if (!preview.isEmpty())
@@ -68,35 +68,25 @@ private slots:
         QCOMPARE(requests.first()[3].toByteArray(), original);
         page->findChild<QPushButton *>("linkButton")->click();
         submit->click();
-        QCOMPARE(requests.size(), 2);
-        QVERIFY(requests.last()[3].toByteArray().isEmpty());
-        window.registrationSucceeded(true);
+        QCOMPARE(requests.size(), 1);
+        QVERIFY(message->text().contains(QStringLiteral("请选择个人头像")));
+        window.registrationSucceeded();
         QVERIFY(message->text().contains(QStringLiteral("注册成功")));
-        QVERIFY(message->text().contains(QStringLiteral("设置")));
         QVERIFY(fields[2]->text().isEmpty());
     }
 
     void registration_data()
     {
         QTest::addColumn<QString>("scenario");
-        QTest::addColumn<QStringList>("expected");
-        QTest::addColumn<bool>("failed");
-        const QStringList registration{"register"};
-        const auto login = registration + QStringList{"login"};
-        const auto uploaded = login + QStringList{"avatar", "logout"};
-        QTest::newRow("no-avatar") << QStringLiteral("none") << registration << false;
-        QTest::newRow("upload") << QStringLiteral("success") << uploaded << false;
-        QTest::newRow("upload-failed") << QStringLiteral("upload-error") << uploaded << true;
-        QTest::newRow("wrong-user") << QStringLiteral("mismatch") << (login + QStringList{"logout"}) << true;
-        QTest::newRow("login-failed") << QStringLiteral("login-error") << login << true;
-        QTest::newRow("register-failed") << QStringLiteral("register-error") << registration << false;
+        QTest::newRow("no-avatar") << QStringLiteral("none");
+        QTest::newRow("success") << QStringLiteral("success");
+        QTest::newRow("missing-key") << QStringLiteral("missing-key");
+        QTest::newRow("register-failed") << QStringLiteral("register-error");
     }
 
     void registration()
     {
         QFETCH(QString, scenario);
-        QFETCH(QStringList, expected);
-        QFETCH(bool, failed);
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         const QByteArray bytes = QByteArray::fromHex("89504e470d0a1a0a00010203");
@@ -118,23 +108,14 @@ private slots:
                 const auto path = header.split(' ').at(1);
                 const auto action = QString::fromLatin1(path.split('/').last());
                 requests << action;
-                const bool authenticated = action == "avatar" || action == "logout";
-                QCOMPARE(header.toLower().contains("authorization: bearer temporary"), authenticated);
-                if (action == "avatar") {
-                    QCOMPARE(path, QByteArray("/api/v1/users/me/avatar"));
-                    QVERIFY(header.contains("multipart/form-data"));
-                    QVERIFY(body.contains("name=\"file\""));
-                    QVERIFY(body.contains(bytes));
-                } else {
-                    QCOMPARE(path, QByteArray("/api/v1/auth/") + action.toLatin1());
-                    QVERIFY(!body.contains(bytes));
-                }
+                QCOMPARE(path, QByteArray("/api/v1/auth/register"));
+                QVERIFY(!header.toLower().contains("authorization:"));
+                const auto payload = QJsonDocument::fromJson(body).object();
+                QCOMPARE(QByteArray::fromBase64(payload["avatar"].toString().toLatin1()), bytes);
                 QJsonObject data{{"id", "42"}};
-                if (action == "login") {
-                    data = {{"access_token", "temporary"},
-                            {"user", QJsonObject{{"id", scenario == "mismatch" ? "43" : "42"}}}};
-                }
-                const bool error = scenario == action + "-error" || (action == "avatar" && scenario == "upload-error");
+                if (scenario != "missing-key")
+                    data["avatar_key"] = "avatars/registration/test.png";
+                const bool error = scenario == "register-error";
                 const QByteArray response = QJsonDocument(QJsonObject{
                     {"code", error ? 1 : 0}, {"message", error ? "error" : "ok"}, {"data", data}
                 }).toJson(QJsonDocument::Compact);
@@ -152,16 +133,16 @@ private slots:
         QSignalSpy busy(&auth, &AuthController::busyChanged);
         auth.registerAccount("tester", "sample-password", "nickname", scenario == "none" ? QByteArray{} : bytes);
         QTRY_COMPARE(success.size() + errors.size(), 1);
-        QTRY_COMPARE(requests, expected);
         QCOMPARE(changed.size(), 0);
+        QCOMPARE(errors.size(), scenario == "success" ? 0 : 1);
+        if (scenario == "none") {
+            QVERIFY(requests.isEmpty());
+            QVERIFY(busy.isEmpty());
+            return;
+        }
+        QCOMPARE(requests, QStringList{"register"});
         QCOMPARE(busy.size(), 2);
         QVERIFY(!busy.last()[0].toBool());
-        if (scenario == "register-error") {
-            QCOMPARE(errors.size(), 1);
-        } else {
-            QCOMPARE(success.size(), 1);
-            QCOMPARE(success.first()[0].toBool(), failed);
-        }
     }
 };
 

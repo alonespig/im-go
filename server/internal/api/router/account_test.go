@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -18,9 +19,11 @@ import (
 
 	"goim/internal/api/handler"
 	"goim/internal/api/middleware"
+	miniostore "goim/internal/infrastructure/minio"
 	"goim/internal/model"
 	"goim/internal/repository"
 	"goim/internal/service"
+	"goim/internal/testutil"
 	"goim/pkg/errcode"
 	"goim/pkg/jwt"
 	"goim/pkg/utils"
@@ -286,6 +289,11 @@ func newAccountFixture(t *testing.T) *accountFixture {
 	sessions := newMemSessionStore()
 	tokens := jwt.NewManager(routerTestSecret, time.Hour)
 	authSvc := service.NewAuthService(users, sessions, tokens)
+	objects, err := miniostore.New(testutil.AvatarStore(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	authSvc.SetObjectStore(objects)
 	userSvc := service.NewUserService(users)
 	limiter := &fakeRouterLimiter{allow: true}
 	engine := New(Options{
@@ -309,7 +317,7 @@ func newAccountFixture(t *testing.T) *accountFixture {
 
 func TestJSONBodyLimitReturnsRequestTooLarge(t *testing.T) {
 	f := newAccountFixture(t)
-	body := `{"username":"alice","password":"correct-horse","nickname":"` + strings.Repeat("a", int(middleware.MaxJSONBodyBytes)) + `"}`
+	body := `{"username":"alice","password":"correct-horse","nickname":"` + strings.Repeat("a", int(middleware.MaxRegistrationBytes)) + `"}`
 	w := f.do(http.MethodPost, "/api/v1/auth/register", body, "")
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("超限请求状态码 = %d，期望 413；body=%s", w.Code, w.Body.String())
@@ -425,6 +433,7 @@ func (f *accountFixture) register(username, password, nickname string) testUserD
 		"username": username,
 		"password": password,
 		"nickname": nickname,
+		"avatar":   base64.StdEncoding.EncodeToString(testutil.Avatar()),
 	})
 	if err != nil {
 		f.t.Fatalf("marshal register payload: %v", err)
@@ -465,7 +474,7 @@ func TestRegisterNormalizesUsernameAndStoresHash(t *testing.T) {
 	f := newAccountFixture(t)
 	const password = "correct-horse-1"
 
-	payload := `{"username":"  Alice  ","password":"` + password + `","nickname":" Alice W "}`
+	payload := `{"username":"  Alice  ","password":"` + password + `","nickname":" Alice W ","avatar":"` + base64.StdEncoding.EncodeToString(testutil.Avatar()) + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Request-ID", "req-register-0001")
@@ -492,8 +501,8 @@ func TestRegisterNormalizesUsernameAndStoresHash(t *testing.T) {
 	if user.Status != model.UserStatusActive {
 		t.Fatalf("status = %d, want active", user.Status)
 	}
-	if user.AvatarKey != nil {
-		t.Fatalf("avatar_key = %v, want nil", *user.AvatarKey)
+	if user.AvatarKey == nil || !strings.HasPrefix(*user.AvatarKey, "avatars/") {
+		t.Fatal("注册成功后应返回头像 Key")
 	}
 	mustUserID(t, user)
 	if user.CreatedAt.IsZero() || user.UpdatedAt.IsZero() {
@@ -542,6 +551,7 @@ func TestRegisterRejectsInvalidInput(t *testing.T) {
 		name string
 		body string
 	}{
+		{name: "缺少头像", body: `{"username":"alice","password":"correct-horse-1"}`},
 		{name: "malformed json", body: "{"},
 		{name: "empty body", body: ""},
 		{name: "wrong field type", body: `{"username":123,"password":"correct-horse-1"}`},
@@ -571,7 +581,7 @@ func TestRegisterRejectsDuplicateUsername(t *testing.T) {
 	f := newAccountFixture(t)
 	f.register("alice", "correct-horse-1", "Alice")
 
-	w := f.do(http.MethodPost, "/api/v1/auth/register", `{"username":"ALICE","password":"different-pass-9"}`, "")
+	w := f.do(http.MethodPost, "/api/v1/auth/register", `{"username":"ALICE","password":"different-pass-9","avatar":"`+base64.StdEncoding.EncodeToString(testutil.Avatar())+`"}`, "")
 	env := expectError(t, w, http.StatusConflict, errcode.CodeUsernameExists)
 	if env.Message == "" {
 		t.Fatalf("error message must be present")

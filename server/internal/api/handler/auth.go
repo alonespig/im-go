@@ -31,7 +31,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	user, err := h.auth.Register(c.Request.Context(), req.Username, req.Password, req.Nickname)
+	user, err := h.auth.Register(c.Request.Context(), req.Username, req.Password, req.Nickname, req.Avatar)
 	if err != nil {
 		response.Fail(c, err)
 		return

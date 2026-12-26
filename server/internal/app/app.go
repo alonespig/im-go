@@ -121,6 +121,7 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 		_ = mysqlClient.Close()
 		return nil, fmt.Errorf("init minio: %w", err)
 	}
+	authService.SetObjectStore(objectStore)
 	userService.SetObjectStore(objectStore)
 	messageService.SetAttachmentRepository(attachments)
 	conversationService.SetAttachmentRepository(attachments)

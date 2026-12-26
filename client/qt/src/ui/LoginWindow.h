@@ -15,7 +15,7 @@ public:
 
     void setBusy(bool busy);
     void showMessage(const QString &message, bool error);
-    void registrationSucceeded(bool avatarFailed);
+    void registrationSucceeded();
 
 signals:
     void loginRequested(const QString &username, const QString &password);

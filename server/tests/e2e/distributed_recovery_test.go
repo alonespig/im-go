@@ -23,6 +23,7 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
+	"goim/internal/testutil"
 	"goim/pkg/config"
 )
 
@@ -43,6 +44,7 @@ func TestSeparateNodeProcessesRecoverOutboxAfterKafkaUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load server config: %v", err)
 	}
+	cfg.Minio = testutil.AvatarStore(t)
 	driverCfg, err := mysqldriver.ParseDSN(cfg.MySQL.DSN())
 	if err != nil {
 		t.Fatalf("parse mysql dsn: %v", err)
@@ -315,7 +317,7 @@ func waitFor(t *testing.T, timeout time.Duration, label string, condition func()
 func register(t *testing.T, base, username, nickname string) string {
 	t.Helper()
 	_, result := request(t, http.MethodPost, base, "/api/v1/auth/register", "",
-		map[string]any{"username": username, "password": "RecoveryPass123!", "nickname": nickname})
+		map[string]any{"username": username, "password": "RecoveryPass123!", "nickname": nickname, "avatar": testutil.Avatar()})
 	var user struct {
 		ID string `json:"id"`
 	}

@@ -15,7 +15,7 @@
 }
 ```
 
-失败时 `data` 固定为 `null`。已知业务码保留安全消息；未知错误统一为 `10002 / HTTP 500`，底层原因只进入内部日志。JSON 请求体上限为 1 MiB，超限返回 `10007 / HTTP 413`。
+失败时 `data` 固定为 `null`。已知业务码保留安全消息；未知错误统一为 `10002 / HTTP 500`，底层原因只进入内部日志。普通 JSON 请求体上限为 1 MiB，注册为 7 MiB，超限返回 `10007 / HTTP 413`。
 
 列表统一使用：
 
@@ -34,7 +34,7 @@
 
 | 方法 | 路径 | 请求 | 成功 |
 | --- | --- | --- | --- |
-| POST | `/auth/register` | `username`、`password`、可选 `nickname` | `201`，公开用户资料 |
+| POST | `/auth/register` | `username`、`password`、必填 `avatar`（图片原始字节的标准 Base64）、可选 `nickname` | `201`，公开用户资料 |
 | POST | `/auth/login` | `username`、`password`、可选 `device_id` | `user`、`access_token`、`refresh_token`、`expires_at` |
 | POST | `/auth/refresh` | `refresh_token` | 轮换后的令牌对 |
 | POST | `/auth/logout` | 当前 Bearer 会话 | `data: null` |
@@ -135,10 +135,10 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 
 ### 用户头像
 
-Qt 注册页选填头像时，先按原 JSON 契约注册，再用新账号临时登录，核对返回的用户 ID 后携带临时 Bearer 令牌上传原图，最后请求注销该临时会话。未选头像只发注册请求。账号创建成功后，后续上传失败可在设置中补传，无需重复注册。
+注册只提交一次 JSON，请求体上限为 7 MiB。`avatar` 不包含 data URL 前缀。缺少头像、图片无法解码或 MinIO 写入失败时不创建账号。图片限制与更换头像相同，单边不超过 12000 像素，像素总数不超过 4000 万。服务端写入 `avatars/registration/{uuid}.{ext}` 后，将对象 Key 与账号一起入库，入库失败时尝试清理对象。成功返回带 `avatar_key` 的用户资料，不自动登录。客户端与服务端需一起升级。
 
 - `POST /users/me/avatar`：需 Bearer 会话，`multipart/form-data` 字段 `file`。仅接受内容探测为 PNG、JPEG、GIF、WebP 的真实图片，最大 5 MiB；服务端生成 `avatars/{uid}/{uuid}.{ext}` 随机对象 Key，写入既有 MinIO Bucket 后更新 `users.avatar_key`，旧头像在新 Key 更新成功后补偿删除。
-- `GET /users/{id}/avatar`：已登录用户可读取指定用户头像，经 Go 服务端鉴权代理输出 `Content-Type`、`Content-Length` 与 `nosniff`，不暴露对象 Key、MinIO 地址或凭据。未设置头像返回文件不存在错误，客户端显示中性占位。
+- `GET /users/{id}/avatar`：已登录用户可读取指定用户头像，经 Go 服务端鉴权代理输出 `Content-Type`、`Content-Length` 与 `nosniff`，不暴露对象 Key、MinIO 地址或凭据。未设置头像返回文件不存在错误，客户端只显示名称。
 
 ### 上传
 
@@ -331,7 +331,7 @@ Outbox 使用 `SELECT ... FOR UPDATE SKIP LOCKED`（READ COMMITTED）领取，�
 
 | 码 | HTTP | 含义 |
 | --- | --- | --- |
-| 10007 | 413 | JSON 请求体超过 1 MiB |
+| 10007 | 413 | JSON 请求体超限（普通 1 MiB，注册 7 MiB） |
 | 13002 | 409 | 已存在待处理好友申请 |
 | 13004 | 403 | 无权处理该好友申请 |
 | 13005 | 409 | 已是好友 |

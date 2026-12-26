@@ -25,8 +25,6 @@ public:
 
     explicit HttpClient(const QUrl &baseUrl, QObject *parent = nullptr);
 
-    const QUrl &baseUrl() const { return m_baseUrl; }
-    void uploadAvatar(const QByteArray &image, SuccessHandler onSuccess, ErrorHandler onError);
     void setAccessToken(const QString &token);
     void clearAccessToken();
     void postJson(const QString &path, const QJsonObject &payload,

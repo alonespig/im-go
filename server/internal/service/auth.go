@@ -82,6 +82,7 @@ type AuthService struct {
 	refreshTTL time.Duration
 	now        func() time.Time
 	kicker     SessionKicker
+	objects    ObjectStore
 }
 
 // SetSessionKicker 注入实时连接踢除能力；未注入时 HTTP 会话仍会正常吊销。
@@ -119,9 +120,19 @@ func validPassword(password string) bool {
 	return strings.TrimSpace(password) != ""
 }
 
-// Register creates a new active user. The username is normalized to lowercase
-// and the password is stored only as a bcrypt hash.
-func (s *AuthService) Register(ctx context.Context, username, password, nickname string) (*model.User, error) {
+// SetObjectStore 配置注册时保存头像的对象存储。
+func (s *AuthService) SetObjectStore(objects ObjectStore) {
+	s.objects = objects
+}
+
+// Register 在头像写入成功后创建带头像的账号，不建立临时登录会话。
+func (s *AuthService) Register(ctx context.Context, username, password, nickname string, avatar []byte) (*model.User, error) {
+	if len(avatar) == 0 {
+		return nil, errcode.ErrInvalidParams.Wrap(errors.New("注册必须上传头像"))
+	}
+	if len(avatar) > MaxAvatarBytes {
+		return nil, errcode.ErrFileTooLarge
+	}
 	normalized := NormalizeUsername(username)
 	if !validUsername(normalized) {
 		return nil, errcode.ErrInvalidParams.Wrap(errors.New("username must be 3-32 lowercase letters, digits, '.', '_' or '-'"))
@@ -147,8 +158,13 @@ func (s *AuthService) Register(ctx context.Context, username, password, nickname
 	if err != nil {
 		return nil, err
 	}
+	key, err := storeAvatar(ctx, s.objects, "registration", avatar)
+	if err != nil {
+		return nil, err
+	}
 	now := s.now().UTC()
 	user := &model.User{
+		AvatarKey:    &key,
 		Username:     normalized,
 		PasswordHash: hash,
 		Nickname:     nickname,
@@ -157,6 +173,7 @@ func (s *AuthService) Register(ctx context.Context, username, password, nickname
 		UpdatedAt:    now,
 	}
 	if err := s.users.Create(ctx, user); err != nil {
+		removeAvatar(s.objects, key)
 		if errors.Is(err, repository.ErrDuplicate) {
 			return nil, errcode.ErrUsernameExists.Wrap(err)
 		}

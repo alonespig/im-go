@@ -815,3 +815,9 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 在仓库根目录执行 `python -`，对照 `server/sql/init.sql` 核对 10 张表、图中的 9 个关联和 22 个主键或索引，校验 3 组示例表数据。用 SQLite 内存库对样例消息执行文中的简化统计 SQL，得到 1 条未读。该检查仅验证示例，未执行 MySQL 集成测试。
 - 用 `node --input-type=module` 调用 Mermaid 和 jsdom 检查 5 张流程图和 1 张表关系图的语法与结构，2 段 JSON 和 46 处链接及锚点校验通过。模拟尺寸未覆盖各阅读器的实际排版。
 - 在 `server/` 执行 `go test -count=1 ./...`、`go vet ./...`、`go build ./...` 均通过，未启用外部服务集成用例。本次只修改 Markdown 文档。
+
+## 注册必须上传有效的个人头像
+
+- 注册 JSON 一次提交头像，Qt 校验并预览，Go 限制体积和尺寸、解码、上传后再创建用户。数据库写入失败时尝试清理新对象。旧账号不强制补传，注册接口需前后端同步升级。
+- 在 server 执行 `go test ./...` 通过，覆盖缺图、损坏图片、上传失败、入库失败与 HTTP 注册。使用测试用 S3 接口，未写入真实 Bucket，未启用外部服务集成测试。
+- 默认构建目录的可执行文件正在使用，保留原窗口。Windows PowerShell 5 解析构建脚本失败，改用 PowerShell 7 执行 `& .\scripts/build-client.ps1 -BuildDir client\qt\build-avatar`，构建部署和原生 Qt 测试 7/7 通过。已检查注册截图，无头像时只显示选图入口。

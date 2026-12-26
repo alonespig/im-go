@@ -12,6 +12,7 @@ import (
 
 	"goim/internal/model"
 	"goim/internal/repository"
+	"goim/internal/testutil"
 	"goim/pkg/errcode"
 	"goim/pkg/jwt"
 	"goim/pkg/utils"
@@ -30,11 +31,13 @@ func newAuthFixture() *authFixture {
 	users := newFakeUserStore()
 	sessions := newFakeSessionStore()
 	tokens := jwt.NewManager(testJWTSecret, time.Hour)
+	svc := NewAuthService(users, sessions, tokens)
+	svc.SetObjectStore(newFakeObjectStore())
 	return &authFixture{
 		users:    users,
 		sessions: sessions,
 		tokens:   tokens,
-		svc:      NewAuthService(users, sessions, tokens),
+		svc:      svc,
 	}
 }
 
@@ -73,7 +76,7 @@ func TestRegisterNormalizesUsernameAndHashesPassword(t *testing.T) {
 	f := newAuthFixture()
 	before := time.Now().UTC().Add(-time.Second)
 
-	user, err := f.svc.Register(context.Background(), "  Alice_01 ", "s3cret-pass", "  Alice  ")
+	user, err := f.svc.Register(context.Background(), "  Alice_01 ", "s3cret-pass", "  Alice  ", testutil.Avatar())
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
@@ -113,7 +116,7 @@ func TestRegisterNormalizesUsernameAndHashesPassword(t *testing.T) {
 
 func TestRegisterDefaultsNicknameToUsername(t *testing.T) {
 	f := newAuthFixture()
-	user, err := f.svc.Register(context.Background(), "bob", "password-1", "   ")
+	user, err := f.svc.Register(context.Background(), "bob", "password-1", "   ", testutil.Avatar())
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
@@ -143,7 +146,7 @@ func TestRegisterValidation(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newAuthFixture()
-			_, err := f.svc.Register(context.Background(), tc.username, tc.password, tc.nickname)
+			_, err := f.svc.Register(context.Background(), tc.username, tc.password, tc.nickname, testutil.Avatar())
 			assertAppError(t, err, errcode.ErrInvalidParams)
 			if f.users.createCalls != 0 {
 				t.Fatalf("invalid registration must not reach the store")
@@ -157,7 +160,7 @@ func TestRegisterAcceptsMaxLengths(t *testing.T) {
 	username := strings.Repeat("a", 32)
 	password := strings.Repeat("p", 72)
 	nickname := strings.Repeat("昵", 64)
-	user, err := f.svc.Register(context.Background(), username, password, nickname)
+	user, err := f.svc.Register(context.Background(), username, password, nickname, testutil.Avatar())
 	if err != nil {
 		t.Fatalf("register with max lengths: %v", err)
 	}
@@ -166,12 +169,36 @@ func TestRegisterAcceptsMaxLengths(t *testing.T) {
 	}
 }
 
+func TestRegistrationAvatarRequired(t *testing.T) {
+	f := newAuthFixture()
+	objects := newFakeObjectStore()
+	f.svc.SetObjectStore(objects)
+	register := func(data []byte) error {
+		_, err := f.svc.Register(context.Background(), "alice", "password-1", "", data)
+		return err
+	}
+	assertAppError(t, register(nil), errcode.ErrInvalidParams)
+	assertAppError(t, register(testutil.Avatar()[:30]), errcode.ErrFileInvalid)
+	assertAppError(t, register(make([]byte, MaxAvatarBytes+1)), errcode.ErrFileTooLarge)
+	objects.putErr = errors.New("offline")
+	assertAppError(t, register(testutil.Avatar()), errcode.ErrFileUploadFailed)
+	if f.users.createCalls != 0 {
+		t.Fatal("头像无效或存储失败时不应创建用户")
+	}
+	objects.putErr = nil
+	f.users.createDuplicate = true
+	assertAppError(t, register(testutil.Avatar()), errcode.ErrUsernameExists)
+	if len(objects.objects) != 0 {
+		t.Fatal("创建用户失败后应清理头像")
+	}
+}
+
 func TestRegisterDuplicateUsername(t *testing.T) {
 	f := newAuthFixture()
-	if _, err := f.svc.Register(context.Background(), "alice", "password-1", ""); err != nil {
+	if _, err := f.svc.Register(context.Background(), "alice", "password-1", "", testutil.Avatar()); err != nil {
 		t.Fatalf("first register: %v", err)
 	}
-	_, err := f.svc.Register(context.Background(), "ALICE", "password-2", "")
+	_, err := f.svc.Register(context.Background(), "ALICE", "password-2", "", testutil.Avatar())
 	assertAppError(t, err, errcode.ErrUsernameExists)
 	if f.users.createCalls != 1 {
 		t.Fatalf("duplicate pre-check should avoid a second create, createCalls = %d", f.users.createCalls)
@@ -181,7 +208,7 @@ func TestRegisterDuplicateUsername(t *testing.T) {
 func TestRegisterConcurrentDuplicateMapsToUsernameExists(t *testing.T) {
 	f := newAuthFixture()
 	f.users.createDuplicate = true
-	_, err := f.svc.Register(context.Background(), "alice", "password-1", "")
+	_, err := f.svc.Register(context.Background(), "alice", "password-1", "", testutil.Avatar())
 	assertAppError(t, err, errcode.ErrUsernameExists)
 }
 
@@ -190,7 +217,7 @@ func TestRegisterPropagatesStoreErrors(t *testing.T) {
 	t.Run("lookup failure", func(t *testing.T) {
 		f := newAuthFixture()
 		f.users.errFindByUsername = storeErr
-		_, err := f.svc.Register(context.Background(), "alice", "password-1", "")
+		_, err := f.svc.Register(context.Background(), "alice", "password-1", "", testutil.Avatar())
 		if !errors.Is(err, storeErr) {
 			t.Fatalf("expected store error, got %v", err)
 		}
@@ -198,7 +225,7 @@ func TestRegisterPropagatesStoreErrors(t *testing.T) {
 	t.Run("create failure", func(t *testing.T) {
 		f := newAuthFixture()
 		f.users.errCreate = storeErr
-		_, err := f.svc.Register(context.Background(), "alice", "password-1", "")
+		_, err := f.svc.Register(context.Background(), "alice", "password-1", "", testutil.Avatar())
 		if !errors.Is(err, storeErr) {
 			t.Fatalf("expected store error, got %v", err)
 		}

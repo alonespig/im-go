@@ -2,8 +2,9 @@ package dto
 
 import "time"
 
-// RegisterRequest is the body of POST /auth/register.
+// RegisterRequest 接收账号资料和 Base64 编码的必填头像。
 type RegisterRequest struct {
+	Avatar   []byte `json:"avatar"`
 	Username string `json:"username"`
 	Password string `json:"password"`
 	Nickname string `json:"nickname"`

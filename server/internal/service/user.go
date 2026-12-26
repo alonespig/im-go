@@ -1,16 +1,21 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	_ "golang.org/x/image/webp"
 
 	"goim/internal/model"
 	"goim/internal/repository"
@@ -52,68 +57,83 @@ type AvatarDownload struct {
 	Mime   string
 }
 
+// 限制并行解码数量，避免多张高分辨率图片同时占用过多内存。
+var avatarDecoders = make(chan struct{}, 2)
+
+func validateAvatar(ctx context.Context, data []byte) (string, error) {
+	if len(data) > MaxAvatarBytes {
+		return "", errcode.ErrFileTooLarge
+	}
+	select {
+	case avatarDecoders <- struct{}{}:
+		defer func() { <-avatarDecoders }()
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 12000 || cfg.Height > 12000 || cfg.Width*cfg.Height > 40000000 {
+		return "", errcode.ErrFileInvalid
+	}
+	switch format {
+	case "jpeg", "png", "gif", "webp":
+	default:
+		return "", errcode.ErrFileInvalid
+	}
+	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+		return "", errcode.ErrFileInvalid.Wrap(err)
+	}
+	return format, nil
+}
+
+func storeAvatar(ctx context.Context, objects ObjectStore, folder string, data []byte) (string, error) {
+	format, err := validateAvatar(ctx, data)
+	if err != nil {
+		return "", err
+	}
+	if objects == nil {
+		return "", errcode.ErrFileUploadFailed.Wrap(errors.New("头像对象存储未配置"))
+	}
+	ext := format
+	if ext == "jpeg" {
+		ext = "jpg"
+	}
+	key := "avatars/" + folder + "/" + uuid.NewString() + "." + ext
+	if err := objects.Put(ctx, key, bytes.NewReader(data), int64(len(data)), "image/"+format); err != nil {
+		return "", errcode.ErrFileUploadFailed.Wrap(err)
+	}
+	return key, nil
+}
+
+func removeAvatar(objects ObjectStore, key string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = objects.Remove(ctx, key)
+}
+
 // UploadAvatar 校验真实图片内容，写入随机对象 Key 并更新用户头像。
 func (s *UserService) UploadAvatar(ctx context.Context, userID uint64, declaredMime string, source io.Reader) (*model.User, error) {
 	if userID == 0 {
 		return nil, errcode.ErrUnauthenticated
 	}
-	if s.objects == nil {
-		return nil, errcode.ErrFileUploadFailed.Wrap(errors.New("头像对象存储未配置"))
-	}
-	temp, err := os.CreateTemp("", "goim-avatar-*")
+	data, err := io.ReadAll(io.LimitReader(source, MaxAvatarBytes+1))
 	if err != nil {
-		return nil, errcode.ErrFileUploadFailed.Wrap(err)
-	}
-	tempName := temp.Name()
-	defer os.Remove(tempName)
-	written, err := io.Copy(temp, io.LimitReader(source, MaxAvatarBytes+1))
-	if err != nil {
-		_ = temp.Close()
 		return nil, errcode.ErrFileInvalid.Wrap(err)
 	}
-	if written == 0 {
-		_ = temp.Close()
-		return nil, errcode.ErrFileInvalid.Wrap(errors.New("空图片不能作为头像"))
+	objectKey, err := storeAvatar(ctx, s.objects, strconv.FormatUint(userID, 10), data)
+	if err != nil {
+		return nil, err
 	}
-	if written > MaxAvatarBytes {
-		_ = temp.Close()
-		return nil, errcode.ErrFileTooLarge
-	}
-	if _, err := temp.Seek(0, io.SeekStart); err != nil {
-		_ = temp.Close()
-		return nil, errcode.ErrFileUploadFailed.Wrap(err)
-	}
-	head := make([]byte, 512)
-	n, _ := io.ReadFull(temp, head)
-	detected := detectMime(head[:n])
-	switch detected {
-	case "image/png", "image/jpeg", "image/gif", "image/webp":
-	default:
-		_ = temp.Close()
-		return nil, errcode.ErrFileInvalid.Wrap(errors.New("头像必须是 PNG、JPEG、GIF 或 WebP 图片"))
-	}
-	if _, err := temp.Seek(0, io.SeekStart); err != nil {
-		_ = temp.Close()
-		return nil, errcode.ErrFileUploadFailed.Wrap(err)
-	}
-	extension := map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}[detected]
-	objectKey := "avatars/" + strconv.FormatUint(userID, 10) + "/" + uuid.NewString() + "." + extension
-	if err := s.objects.Put(ctx, objectKey, temp, written, detected); err != nil {
-		_ = temp.Close()
-		return nil, errcode.ErrFileUploadFailed.Wrap(err)
-	}
-	_ = temp.Close()
 	old, _ := s.users.FindByID(ctx, userID)
 	user, err := s.users.UpdateAvatar(ctx, userID, objectKey, s.now().UTC())
 	if err != nil {
-		_ = s.objects.Remove(context.Background(), objectKey)
+		removeAvatar(s.objects, objectKey)
 		if errors.Is(err, repository.ErrNotFound) {
 			return nil, errcode.ErrUserNotFound
 		}
 		return nil, err
 	}
 	if old != nil && old.AvatarKey != nil && *old.AvatarKey != "" && *old.AvatarKey != objectKey {
-		_ = s.objects.Remove(context.Background(), *old.AvatarKey)
+		removeAvatar(s.objects, *old.AvatarKey)
 	}
 	return user, nil
 }
