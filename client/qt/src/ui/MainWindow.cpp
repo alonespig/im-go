@@ -1,23 +1,31 @@
 #include "ui/MainWindow.h"
 
+#include "models/MessageModel.h"
 #include "models/ConversationModel.h"
+#include "ui/ConversationDelegate.h"
+#include "ui/MessageDelegate.h"
 
 #include <QButtonGroup>
+#include <QFileDialog>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListView>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTextEdit>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
-MainWindow::MainWindow(ConversationModel *conversations, QWidget *parent)
+MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages, QWidget *parent)
     : QMainWindow(parent)
     , m_conversations(conversations)
+    , m_messages(messages)
 {
     setWindowTitle(QStringLiteral("GoIM"));
     setMinimumSize(900, 600);
@@ -42,26 +50,32 @@ MainWindow::MainWindow(ConversationModel *conversations, QWidget *parent)
 
     setCentralWidget(central);
     connect(m_conversations, &QAbstractItemModel::modelReset, this, &MainWindow::updateEmptyState);
+    connect(m_messages, &QAbstractItemModel::modelReset, this, [this]() {
+        QTimer::singleShot(0, m_messageList, &QListView::scrollToBottom);
+    });
+    connect(m_messages, &QAbstractItemModel::rowsInserted, this, [this]() {
+        QTimer::singleShot(0, m_messageList, &QListView::scrollToBottom);
+    });
     connect(m_composer, &QTextEdit::textChanged, this, [this]() {
         m_sendButton->setEnabled(!m_selectedConversationId.isEmpty()
                                  && !m_composer->toPlainText().trimmed().isEmpty());
     });
     connect(m_conversationList, &QListView::clicked, this, [this](const QModelIndex &index) {
         m_selectedConversationId = index.data(ConversationModel::ConversationIdRole).toString();
+        m_selectedConversationType = index.data(ConversationModel::TypeRole).toInt();
         const QString name = index.data(ConversationModel::PeerNameRole).toString();
-        m_chatTitle->setText(name);
+        m_chatTitle->setText(m_selectedConversationType == 2
+                                 ? QStringLiteral("%1（群聊）").arg(name) : name);
+        m_groupMembersButton->setVisible(m_selectedConversationType == 2);
         m_composer->setEnabled(!m_selectedConversationId.isEmpty());
+        m_attachButton->setEnabled(!m_selectedConversationId.isEmpty());
         m_composer->setPlaceholderText(QStringLiteral("输入消息，发送前会先保存到本机"));
         m_sendButton->setEnabled(!m_selectedConversationId.isEmpty()
                                  && !m_composer->toPlainText().trimmed().isEmpty());
+        m_chatStack->setCurrentIndex(1);
+        emit conversationSelected(m_selectedConversationId);
     });
-    connect(m_sendButton, &QPushButton::clicked, this, [this]() {
-        const QString text = m_composer->toPlainText();
-        if (m_selectedConversationId.isEmpty() || text.trimmed().isEmpty())
-            return;
-        emit messageSendRequested(m_selectedConversationId, text);
-        m_composer->clear();
-    });
+    connect(m_sendButton, &QPushButton::clicked, this, &MainWindow::submitComposer);
     updateEmptyState();
 }
 
@@ -100,6 +114,12 @@ QWidget *MainWindow::createNavigation()
         if (i == 0)
             button->setChecked(true);
     }
+    connect(group, &QButtonGroup::idClicked, this, [this](int id) {
+        if (id == 1)
+            emit contactsRequested();
+        else if (id == 2)
+            emit groupsRequested();
+    });
     layout->addStretch();
 
     auto *settings = createNavButton(QStringLiteral("设置"), QStringLiteral("设置与退出"));
@@ -135,8 +155,11 @@ QWidget *MainWindow::createConversationPane()
     m_conversationList = new QListView(m_conversationStack);
     m_conversationList->setObjectName(QStringLiteral("conversationList"));
     m_conversationList->setModel(m_conversations);
+    m_conversationList->setItemDelegate(new ConversationDelegate(m_conversationList));
+    m_conversationList->setMouseTracking(true);
+    m_conversationList->setSelectionMode(QAbstractItemView::SingleSelection);
     m_conversationList->setFrameShape(QFrame::NoFrame);
-    m_conversationList->setSpacing(0);
+    m_conversationList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_conversationStack->addWidget(m_emptyHint);
     m_conversationStack->addWidget(m_conversationList);
     layout->addWidget(m_conversationStack, 1);
@@ -158,11 +181,16 @@ QWidget *MainWindow::createChatPane()
     headerLayout->setContentsMargins(18, 0, 18, 0);
     m_chatTitle = new QLabel(QStringLiteral("GoIM"), header);
     m_chatTitle->setObjectName(QStringLiteral("chatTitle"));
+    m_groupMembersButton = new QPushButton(QStringLiteral("群成员"), header);
+    m_groupMembersButton->setObjectName(QStringLiteral("secondaryButton"));
+    m_groupMembersButton->hide();
     m_realtimeStatus = new QLabel(QStringLiteral("实时连接尚未建立"), header);
     m_realtimeStatus->setObjectName(QStringLiteral("statusText"));
     m_userLabel = new QLabel(header);
     m_userLabel->setObjectName(QStringLiteral("userLabel"));
     headerLayout->addWidget(m_chatTitle);
+    headerLayout->addSpacing(10);
+    headerLayout->addWidget(m_groupMembersButton);
     headerLayout->addStretch();
     headerLayout->addWidget(m_realtimeStatus);
     headerLayout->addSpacing(16);
@@ -183,6 +211,20 @@ QWidget *MainWindow::createChatPane()
     emptyLayout->addWidget(emptyText);
     emptyLayout->addStretch();
     m_chatStack->addWidget(empty);
+    auto *messagePage = new QWidget(m_chatStack);
+    auto *messageLayout = new QVBoxLayout(messagePage);
+    messageLayout->setContentsMargins(0, 0, 0, 0);
+    m_messageList = new QListView(messagePage);
+    m_messageList->setObjectName(QStringLiteral("messageList"));
+    m_messageList->setModel(m_messages);
+    m_messageDelegate = new MessageDelegate(m_messageList);
+    m_messageList->setItemDelegate(m_messageDelegate);
+    m_messageList->setFrameShape(QFrame::NoFrame);
+    m_messageList->setSelectionMode(QAbstractItemView::NoSelection);
+    m_messageList->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_messageList->setMouseTracking(true);
+    messageLayout->addWidget(m_messageList);
+    m_chatStack->addWidget(messagePage);
     layout->addWidget(m_chatStack, 1);
 
     auto *composer = new QFrame(pane);
@@ -196,17 +238,63 @@ QWidget *MainWindow::createChatPane()
     m_composer->setPlaceholderText(QStringLiteral("选择会话后输入消息，Enter 发送，Shift+Enter 换行"));
     m_composer->setEnabled(false);
     auto *actions = new QHBoxLayout();
+    m_attachButton = new QPushButton(QStringLiteral("附件"), composer);
+    m_attachButton->setObjectName(QStringLiteral("secondaryButton"));
+    m_attachButton->setEnabled(false);
+    m_uploadProgress = new QProgressBar(composer);
+    m_uploadProgress->setRange(0, 100);
+    m_uploadProgress->setFixedWidth(120);
+    m_uploadProgress->setTextVisible(true);
+    m_uploadProgress->hide();
     auto *hint = new QLabel(QStringLiteral("输入内容会先保存在本机"), composer);
     hint->setObjectName(QStringLiteral("mutedText"));
     m_sendButton = new QPushButton(QStringLiteral("发送"), composer);
     m_sendButton->setObjectName(QStringLiteral("primaryButton"));
     m_sendButton->setEnabled(false);
+    actions->addWidget(m_attachButton);
     actions->addWidget(hint);
     actions->addStretch();
+    actions->addWidget(m_uploadProgress);
     actions->addWidget(m_sendButton);
     composerLayout->addWidget(m_composer, 1);
     composerLayout->addLayout(actions);
     layout->addWidget(composer);
+    connect(m_groupMembersButton, &QPushButton::clicked, this, [this]() {
+        if (!m_selectedConversationId.isEmpty())
+            emit groupMembersRequested(m_selectedConversationId);
+    });
+    connect(m_attachButton, &QPushButton::clicked, this, [this]() {
+        if (m_selectedConversationId.isEmpty())
+            return;
+        const QString path = QFileDialog::getOpenFileName(
+            this, QStringLiteral("选择图片或文件"), QString(),
+            QStringLiteral("常用文件 (*.png *.jpg *.jpeg *.gif *.webp *.pdf *.txt *.zip *.doc *.docx);;所有文件 (*.*)"));
+        if (!path.isEmpty())
+            emit attachmentSendRequested(m_selectedConversationId, path);
+    });
+    connect(m_messageDelegate, &MessageDelegate::attachmentRequested, this, [this](const QModelIndex &index) {
+        const QString localPath = index.data(MessageModel::LocalPathRole).toString();
+        if (!localPath.isEmpty()) {
+            emit localFileRequested(localPath);
+            return;
+        }
+        emit attachmentRequested(index.data(MessageModel::AttachmentIdRole).toString(),
+                                 index.data(MessageModel::FileNameRole).toString());
+    });
+    connect(m_messageDelegate, &MessageDelegate::retryRequested, this, [this](const QModelIndex &index) {
+        ChatMessage message;
+        message.clientMsgId = index.data(MessageModel::ClientMsgIdRole).toString();
+        message.conversationId = index.data(MessageModel::ConversationIdRole).toString();
+        message.senderId = index.data(MessageModel::SenderIdRole).toString();
+        message.seq = index.data(MessageModel::SeqRole).toString();
+        message.text = index.data(MessageModel::TextRole).toString();
+        message.createdAt = index.data(MessageModel::CreatedAtRole).toDateTime();
+        message.state = MessageState::Failed;
+        message.kind = static_cast<MessageKind>(index.data(MessageModel::KindRole).toInt());
+        message.attachmentId = index.data(MessageModel::AttachmentIdRole).toString();
+        emit retryRequested(message);
+    });
+    m_composer->installEventFilter(this);
     return pane;
 }
 
@@ -214,6 +302,8 @@ void MainWindow::setCurrentUser(const UserProfile &user)
 {
     const QString displayName = user.nickname.isEmpty() ? user.username : user.nickname;
     m_userLabel->setText(displayName);
+    if (m_messageDelegate)
+        m_messageDelegate->setCurrentUserId(user.id);
     setWindowTitle(QStringLiteral("GoIM — %1").arg(displayName));
 }
 
@@ -226,6 +316,49 @@ void MainWindow::setConversations(const QVector<ConversationSummary> &conversati
 {
     m_conversations->replace(conversations);
     updateEmptyState();
+}
+
+QString MainWindow::selectedConversationId() const
+{
+    return m_selectedConversationId;
+}
+
+void MainWindow::setUploadProgress(int percent)
+{
+    if (percent < 0 || percent >= 100) {
+        m_uploadProgress->hide();
+        return;
+    }
+    m_uploadProgress->setValue(percent);
+    m_uploadProgress->show();
+}
+
+void MainWindow::updateConversationPreview(const QString &conversationId, const QString &preview,
+                                           const QDateTime &time, quint64 unreadIncrement)
+{
+    m_conversations->updatePreview(conversationId, preview, time, unreadIncrement);
+}
+
+void MainWindow::submitComposer()
+{
+    const QString text = m_composer->toPlainText();
+    if (m_selectedConversationId.isEmpty() || text.trimmed().isEmpty())
+        return;
+    emit messageSendRequested(m_selectedConversationId, text);
+    m_composer->clear();
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_composer && event->type() == QEvent::KeyPress) {
+        auto *keyEvent = static_cast<QKeyEvent *>(event);
+        if ((keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)
+            && !(keyEvent->modifiers() & Qt::ShiftModifier)) {
+            submitComposer();
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::updateEmptyState()

@@ -2,14 +2,17 @@
 
 #include "managers/SessionManager.h"
 #include "network/WsClient.h"
+#include "network/HttpClient.h"
 #include "storage/LocalStore.h"
 
 #include <QDateTime>
+#include <QFileInfo>
 #include <QUuid>
 
-ChatController::ChatController(WsClient *socket, LocalStore *store, SessionManager *session, QObject *parent)
+ChatController::ChatController(WsClient *socket, HttpClient *http, LocalStore *store, SessionManager *session, QObject *parent)
     : QObject(parent)
     , m_socket(socket)
+    , m_http(http)
     , m_store(store)
     , m_session(session)
 {
@@ -36,7 +39,7 @@ ChatController::ChatController(WsClient *socket, LocalStore *store, SessionManag
                 if (requestId.isEmpty())
                     return;
                 QString ignored;
-                m_store->markMessageFailed(requestId, &ignored);
+                m_store->markMessageFailed(requestId, !retryable, &ignored);
                 emit sendFailed(requestId, message, retryable);
             });
     connect(m_socket, &WsClient::transportError, this, [this](const QString &message) {
@@ -76,4 +79,90 @@ void ChatController::sendText(const QString &conversationId, const QString &text
     }
     emit localMessageCreated(message);
     m_socket->sendText(conversationId, message.clientMsgId, text);
+}
+
+void ChatController::sendFile(const QString &conversationId, const QString &localFilePath)
+{
+    if (!m_session->isAuthenticated() || !m_store->isOpen())
+        return;
+    const QFileInfo info(localFilePath);
+    if (!info.exists() || !info.isFile()) {
+        emit uploadFailed(QString(), QStringLiteral("文件不存在"));
+        return;
+    }
+    const QString clientMsgId = QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
+    emit uploadProgress(clientMsgId, 0);
+    m_http->uploadFile(QStringLiteral("/api/v1/files/upload"), localFilePath,
+        [this, clientMsgId](qint64 received, qint64 total) {
+            emit uploadProgress(clientMsgId, total > 0 ? static_cast<int>(received * 100 / total) : 0);
+        },
+        [this, clientMsgId, conversationId, localFilePath, info](const QJsonObject &attachment) {
+            ChatMessage message;
+            message.clientMsgId = clientMsgId;
+            message.conversationId = conversationId;
+            message.senderId = m_session->tokens().user.id;
+            message.createdAt = QDateTime::currentDateTimeUtc();
+            message.state = MessageState::Pending;
+            message.kind = info.suffix().toLower() == QStringLiteral("png") || info.suffix().toLower() == QStringLiteral("jpg")
+                || info.suffix().toLower() == QStringLiteral("jpeg") || info.suffix().toLower() == QStringLiteral("gif")
+                ? MessageKind::Image : MessageKind::File;
+            message.attachmentId = attachment.value(QStringLiteral("id")).toString();
+            message.fileName = attachment.value(QStringLiteral("file_name")).toString();
+            message.fileSize = attachment.value(QStringLiteral("size_bytes")).toString().toLongLong();
+            message.localPath = localFilePath;
+            QString error;
+            if (!m_store->savePendingMessage(message, &error)) {
+                emit uploadFailed(clientMsgId, QStringLiteral("附件已上传，但写入本地缓存失败：%1").arg(error));
+                return;
+            }
+            emit localMessageCreated(message);
+            emit uploadProgress(clientMsgId, 100);
+            m_socket->sendAttachment(conversationId, clientMsgId, message.kind, message.attachmentId);
+        },
+        [this, clientMsgId](int, const QString &message) {
+            emit uploadFailed(clientMsgId, message);
+        });
+}
+
+void ChatController::retryMessage(const ChatMessage &message)
+{
+    if (!parseDecimalId(message.conversationId) || message.clientMsgId.isEmpty())
+        return;
+    QString error;
+    if (!m_store->markMessagePending(message.clientMsgId, &error)) {
+        emit sendFailed(message.clientMsgId, error, true);
+        return;
+    }
+    if (message.kind == MessageKind::Text)
+        m_socket->sendText(message.conversationId, message.clientMsgId, message.text);
+    else
+        m_socket->sendAttachment(message.conversationId, message.clientMsgId, message.kind, message.attachmentId);
+}
+
+void ChatController::resendPending()
+{
+    if (!m_socket->isReady())
+        return;
+    for (const ChatMessage &message : m_store->pendingMessages()) {
+        if (message.kind == MessageKind::Text)
+            m_socket->sendText(message.conversationId, message.clientMsgId, message.text);
+        else if (!message.attachmentId.isEmpty())
+            m_socket->sendAttachment(message.conversationId, message.clientMsgId, message.kind, message.attachmentId);
+    }
+}
+
+void ChatController::downloadAttachment(const QString &attachmentId, const QString &destinationPath)
+{
+    if (!parseDecimalId(attachmentId) || destinationPath.isEmpty())
+        return;
+    m_http->downloadFile(QStringLiteral("/api/v1/files/%1/download").arg(attachmentId), destinationPath,
+        [this, attachmentId](qint64 received, qint64 total) {
+            emit downloadProgress(attachmentId, received, total);
+        },
+        [this, attachmentId](const QString &path) {
+            emit downloadFinished(attachmentId, path);
+        },
+        [this, attachmentId](int, const QString &message) {
+            emit downloadFailed(attachmentId, message);
+        });
 }

@@ -71,6 +71,25 @@ QPushButton#linkButton {
     padding: 6px;
 }
 
+QPushButton#secondaryButton {
+    min-height: 28px;
+    padding: 0 12px;
+    color: #2D5BA3;
+    background: #F5F8FC;
+    border: 1px solid #C8D7E9;
+    border-radius: 3px;
+}
+
+QPushButton#secondaryButton:hover {
+    background: #E8F0FA;
+}
+
+QPushButton#secondaryButton:disabled {
+    color: #9AA5B3;
+    background: #F3F4F6;
+    border-color: #E1E5EA;
+}
+
 QFrame#navigation {
     background: #EEF1F5;
     border-right: 1px solid #DDE2E8;
@@ -144,6 +163,47 @@ QFrame#chatHeader {
 QFrame#composer {
     background: #FFFFFF;
     border-top: 1px solid #E3E7EB;
+}
+
+QListView#messageList {
+    background: #F8F9FB;
+    border: none;
+    outline: none;
+    padding: 4px 0;
+}
+
+QProgressBar {
+    height: 12px;
+    border: 1px solid #C9D4E2;
+    border-radius: 3px;
+    background: #EDF1F5;
+    text-align: center;
+    font-size: 9px;
+    color: #40506A;
+}
+
+QProgressBar::chunk {
+    background: #3568B8;
+    border-radius: 2px;
+}
+
+QTabWidget::pane {
+    border: 1px solid #DDE3EA;
+    background: #FFFFFF;
+}
+
+QTabBar::tab {
+    padding: 8px 16px;
+    color: #5F6B7A;
+    background: #F2F4F7;
+    border: 1px solid #DDE3EA;
+    border-bottom: none;
+}
+
+QTabBar::tab:selected {
+    color: #234F94;
+    background: #FFFFFF;
+    font-weight: 600;
 }
 
 QSplitter#mainSplitter::handle {

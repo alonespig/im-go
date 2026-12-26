@@ -1,19 +1,27 @@
 #include "controllers/AuthController.h"
 #include "controllers/ChatController.h"
+#include "controllers/SocialController.h"
 #include "managers/SessionManager.h"
 #include "managers/SyncManager.h"
 #include "models/ConversationModel.h"
+#include "models/MessageModel.h"
 #include "network/HttpClient.h"
 #include "network/WsClient.h"
 #include "storage/LocalStore.h"
 #include "ui/LoginWindow.h"
 #include "ui/MainWindow.h"
+#include "ui/ContactsDialog.h"
+#include "ui/GroupDialog.h"
 
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
+#include <QDir>
 #include <QFile>
+#include <QFileDialog>
+#include <QDesktopServices>
 #include <QMessageBox>
+#include <QStandardPaths>
 #include <QUrl>
 
 int main(int argc, char *argv[])
@@ -46,11 +54,15 @@ int main(int argc, char *argv[])
     SessionManager session;
     AuthController auth(&http, &session);
     LocalStore localStore;
-    ChatController chat(&realtime, &localStore, &session);
+    ChatController chat(&realtime, &http, &localStore, &session);
     SyncManager sync(&http, &realtime, &localStore, &session);
+    SocialController social(&http, &session);
     ConversationModel conversations;
+    MessageModel messages;
     LoginWindow loginWindow;
-    MainWindow mainWindow(&conversations);
+    MainWindow mainWindow(&conversations, &messages);
+    ContactsDialog contactsDialog(&social, &mainWindow);
+    GroupDialog groupDialog(&social, &session, &mainWindow);
     bool firstRealtimeReady = true;
 
     QObject::connect(&loginWindow, &LoginWindow::loginRequested, &auth, &AuthController::login);
@@ -66,15 +78,141 @@ int main(int argc, char *argv[])
         }
         sync.syncAfterReconnect();
     });
+    QObject::connect(&realtime, &WsClient::authenticationRequired, &auth, [&](const QString &) {
+        mainWindow.setRealtimeStatus(QStringLiteral("正在刷新登录会话"));
+        auth.refreshSession();
+    });
+    QObject::connect(&auth, &AuthController::sessionRefreshed, &mainWindow, [&]() {
+        mainWindow.setRealtimeStatus(QStringLiteral("正在重新连接"));
+        chat.connectRealtime();
+    });
+    QObject::connect(&auth, &AuthController::sessionExpired, &mainWindow, [&](const QString &message) {
+        chat.disconnectRealtime();
+        sync.stop();
+        firstRealtimeReady = true;
+        localStore.close();
+        conversations.clear();
+        messages.clear();
+        contactsDialog.hide();
+        groupDialog.hide();
+        mainWindow.hide();
+        loginWindow.showMessage(QStringLiteral("登录已失效：%1").arg(message), true);
+        loginWindow.show();
+        auth.logout();
+    });
     QObject::connect(&chat, &ChatController::messageReceived, &sync,
                      [&sync](const ChatMessage &message) {
                          sync.detectSequenceGap(message.conversationId, message.seq);
                      });
     QObject::connect(&mainWindow, &MainWindow::messageSendRequested, &chat, &ChatController::sendText);
+    QObject::connect(&mainWindow, &MainWindow::conversationSelected, &mainWindow, [&](const QString &conversationId) {
+        messages.replace(localStore.listMessages(conversationId));
+    });
+    QObject::connect(&chat, &ChatController::localMessageCreated, &mainWindow, [&](const ChatMessage &message) {
+        if (message.conversationId == mainWindow.selectedConversationId())
+            messages.upsert(message);
+        const QString preview = message.kind == MessageKind::Text
+            ? message.text
+            : message.kind == MessageKind::Image ? QStringLiteral("[图片]") : QStringLiteral("[文件]");
+        mainWindow.updateConversationPreview(message.conversationId, preview, message.createdAt, 0);
+    });
+    QObject::connect(&chat, &ChatController::messageReceived, &mainWindow, [&](const ChatMessage &message) {
+        if (message.conversationId == mainWindow.selectedConversationId())
+            messages.upsert(message);
+        const QString preview = message.kind == MessageKind::Text
+            ? message.text
+            : message.kind == MessageKind::Image ? QStringLiteral("[图片]") : QStringLiteral("[文件]");
+        mainWindow.updateConversationPreview(message.conversationId, preview, message.createdAt,
+                                             message.conversationId == mainWindow.selectedConversationId() ? 0 : 1);
+    });
+    QObject::connect(&chat, &ChatController::messageAccepted, &mainWindow,
+                     [&](const QString &clientMsgId, const QString &messageId, const QString &seq) {
+                         messages.updateAccepted(clientMsgId, messageId, seq);
+                     });
+    QObject::connect(&chat, &ChatController::sendFailed, &mainWindow,
+                     [&](const QString &clientMsgId, const QString &message, bool retryable) {
+                         messages.updateState(clientMsgId, retryable ? MessageState::Pending : MessageState::Failed);
+                         mainWindow.setRealtimeStatus(message);
+                     });
+    QObject::connect(&sync, &SyncManager::messagesStored, &mainWindow, [&](const QString &conversationId) {
+        if (conversationId == mainWindow.selectedConversationId())
+            messages.replace(localStore.listMessages(conversationId));
+    });
+    QObject::connect(&sync, &SyncManager::reconnectSyncCompleted, &chat, &ChatController::resendPending);
+    QObject::connect(&mainWindow, &MainWindow::attachmentSendRequested, &chat, &ChatController::sendFile);
+    QObject::connect(&chat, &ChatController::uploadProgress, &mainWindow,
+                     [&](const QString &, int percent) { mainWindow.setUploadProgress(percent); });
+    QObject::connect(&chat, &ChatController::uploadFailed, &mainWindow,
+                     [&](const QString &, const QString &message) {
+                         mainWindow.setUploadProgress(-1);
+                         mainWindow.setRealtimeStatus(QStringLiteral("附件上传失败：%1").arg(message));
+                     });
+    QObject::connect(&mainWindow, &MainWindow::localFileRequested, &mainWindow, [](const QString &path) {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    });
+    QObject::connect(&mainWindow, &MainWindow::attachmentRequested, &mainWindow,
+                     [&](const QString &attachmentId, const QString &suggestedName) {
+                         QString safeName = suggestedName;
+                         if (safeName.isEmpty())
+                             safeName = QStringLiteral("attachment-%1").arg(attachmentId);
+                         const QString path = QFileDialog::getSaveFileName(
+                             &mainWindow, QStringLiteral("保存附件"),
+                             QDir(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)).filePath(safeName));
+                         if (!path.isEmpty())
+                             chat.downloadAttachment(attachmentId, path);
+                     });
+    QObject::connect(&chat, &ChatController::downloadProgress, &mainWindow,
+                     [&](const QString &, qint64 received, qint64 total) {
+                         mainWindow.setRealtimeStatus(
+                             total > 0 ? QStringLiteral("下载中 %1%").arg(received * 100 / total) : QStringLiteral("下载中"));
+                     });
+    QObject::connect(&chat, &ChatController::downloadFinished, &mainWindow,
+                     [&](const QString &, const QString &path) {
+                         mainWindow.setRealtimeStatus(QStringLiteral("下载完成"));
+                         QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+                     });
+    QObject::connect(&chat, &ChatController::downloadFailed, &mainWindow,
+                     [&](const QString &, const QString &message) {
+                         mainWindow.setRealtimeStatus(QStringLiteral("下载失败：%1").arg(message));
+                     });
+    QObject::connect(&mainWindow, &MainWindow::retryRequested, &chat, &ChatController::retryMessage);
+    QObject::connect(&mainWindow, &MainWindow::retryRequested, &mainWindow, [&](const ChatMessage &message) {
+        messages.updateState(message.clientMsgId, MessageState::Pending);
+    });
+    QObject::connect(&mainWindow, &MainWindow::contactsRequested, &contactsDialog, [&]() {
+        contactsDialog.refresh();
+        contactsDialog.show();
+        contactsDialog.raise();
+        contactsDialog.activateWindow();
+    });
+    QObject::connect(&mainWindow, &MainWindow::groupsRequested, &groupDialog, [&]() {
+        groupDialog.openCreatePage();
+        groupDialog.show();
+        groupDialog.raise();
+        groupDialog.activateWindow();
+    });
+    QObject::connect(&mainWindow, &MainWindow::groupMembersRequested, &groupDialog, [&](const QString &conversationId) {
+        groupDialog.manageConversation(conversationId);
+        groupDialog.show();
+        groupDialog.raise();
+        groupDialog.activateWindow();
+    });
+    QObject::connect(&social, &SocialController::directConversationReady, &sync, [&](const ConversationSummary &) {
+        sync.syncPeriodically();
+    });
+    QObject::connect(&social, &SocialController::groupCreated, &sync, [&](const ConversationSummary &) {
+        sync.syncPeriodically();
+    });
+    QObject::connect(&social, &SocialController::operationSucceeded, &sync, [&](const QString &) {
+        sync.syncPeriodically();
+    });
+    QObject::connect(&groupDialog, &GroupDialog::conversationChanged, &sync, [&](const QString &) {
+        sync.syncPeriodically();
+    });
     QObject::connect(&auth, &AuthController::errorOccurred, &loginWindow,
                      [&loginWindow](const QString &message) { loginWindow.showMessage(message, true); });
     QObject::connect(&auth, &AuthController::registerSucceeded, &loginWindow, [&loginWindow]() {
-        loginWindow.showMessage(QStringLiteral("注册成功，请返回登录"), false);
+        loginWindow.registrationSucceeded();
     });
     QObject::connect(&auth, &AuthController::loginSucceeded, &loginWindow, [&]() {
         QString storeError;
@@ -98,6 +236,9 @@ int main(int argc, char *argv[])
         firstRealtimeReady = true;
         localStore.close();
         conversations.clear();
+        messages.clear();
+        contactsDialog.hide();
+        groupDialog.hide();
         mainWindow.hide();
         loginWindow.show();
     });

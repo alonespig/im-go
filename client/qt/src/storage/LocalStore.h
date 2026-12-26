@@ -8,7 +8,7 @@
 
 class LocalStore final {
 public:
-    LocalStore() = default;
+    explicit LocalStore(const QString &dataRoot = QString());
     ~LocalStore();
 
     LocalStore(const LocalStore &) = delete;
@@ -22,10 +22,12 @@ public:
     bool saveIncomingMessage(const ChatMessage &message, QString *error = nullptr, bool countAsUnread = true);
     bool markMessageAccepted(const QString &clientMsgId, const QString &messageId,
                              const QString &seq, QString *error = nullptr);
-    bool markMessageFailed(const QString &clientMsgId, QString *error = nullptr);
+    bool markMessageFailed(const QString &clientMsgId, bool permanent = true, QString *error = nullptr);
+    bool markMessagePending(const QString &clientMsgId, QString *error = nullptr);
     bool saveConversationSummary(const ConversationSummary &summary, QString *error = nullptr);
     QString lastContiguousSeq(const QString &conversationId, const QString &joinedSeq) const;
     QVector<ChatMessage> listMessages(const QString &conversationId) const;
+    QVector<ChatMessage> pendingMessages(int limit = 100) const;
 
 private:
     bool applyMigrations(QString *error);
@@ -35,4 +37,5 @@ private:
     QString m_connectionName;
     QString m_databasePath;
     QString m_currentUserId;
+    QString m_dataRoot;
 };

@@ -17,6 +17,8 @@ public:
     using SuccessHandler = std::function<void(const QJsonObject &)>;
     using ValueSuccessHandler = std::function<void(const QJsonValue &)>;
     using ErrorHandler = std::function<void(int, const QString &)>;
+    using ProgressHandler = std::function<void(qint64 received, qint64 total)>;
+    using DownloadHandler = std::function<void(const QString &localPath)>;
 
     explicit HttpClient(const QUrl &baseUrl, QObject *parent = nullptr);
 
@@ -26,6 +28,13 @@ public:
                   SuccessHandler onSuccess, ErrorHandler onError);
     void getJson(const QString &path, SuccessHandler onSuccess, ErrorHandler onError);
     void getJsonValue(const QString &path, ValueSuccessHandler onSuccess, ErrorHandler onError);
+    void patchJson(const QString &path, const QJsonObject &payload,
+                   SuccessHandler onSuccess, ErrorHandler onError);
+    void deleteJson(const QString &path, SuccessHandler onSuccess, ErrorHandler onError);
+    void uploadFile(const QString &path, const QString &localFilePath,
+                    ProgressHandler onProgress, SuccessHandler onSuccess, ErrorHandler onError);
+    void downloadFile(const QString &path, const QString &localFilePath,
+                      ProgressHandler onProgress, DownloadHandler onSuccess, ErrorHandler onError);
 
 private:
     QNetworkRequest makeRequest(const QString &path, bool jsonBody) const;

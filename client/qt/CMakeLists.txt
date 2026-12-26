@@ -30,8 +30,20 @@ set(GOIM_CLIENT_SOURCES
     src/controllers/AuthController.cpp
     src/controllers/ChatController.h
     src/controllers/ChatController.cpp
+    src/controllers/SocialController.h
+    src/controllers/SocialController.cpp
     src/models/ConversationModel.h
     src/models/ConversationModel.cpp
+    src/models/MessageModel.h
+    src/models/MessageModel.cpp
+    src/ui/MessageDelegate.h
+    src/ui/MessageDelegate.cpp
+    src/ui/ConversationDelegate.h
+    src/ui/ConversationDelegate.cpp
+    src/ui/ContactsDialog.h
+    src/ui/ContactsDialog.cpp
+    src/ui/GroupDialog.h
+    src/ui/GroupDialog.cpp
     src/ui/LoginWindow.h
     src/ui/LoginWindow.cpp
     src/ui/MainWindow.h
@@ -40,6 +52,7 @@ set(GOIM_CLIENT_SOURCES
 )
 
 qt_add_executable(goim_client WIN32 ${GOIM_CLIENT_SOURCES})
+set_target_properties(goim_client PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
 target_include_directories(goim_client PRIVATE src)
 target_link_libraries(goim_client PRIVATE
     Qt6::Widgets
@@ -61,7 +74,34 @@ if (TARGET Qt6::Test)
         src/protocol/Protocol.h
         src/protocol/Protocol.cpp
     )
+    set_target_properties(goim_client_tests PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
     target_include_directories(goim_client_tests PRIVATE src)
     target_link_libraries(goim_client_tests PRIVATE Qt6::Test Qt6::Core)
     add_test(NAME goim_client_tests COMMAND goim_client_tests)
+
+    qt_add_executable(goim_client_model_tests
+        tests/tst_models.cpp
+        src/protocol/Protocol.h
+        src/protocol/Protocol.cpp
+        src/protocol/Types.h
+        src/models/MessageModel.h
+        src/models/MessageModel.cpp
+    )
+    set_target_properties(goim_client_model_tests PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
+    target_include_directories(goim_client_model_tests PRIVATE src)
+    target_link_libraries(goim_client_model_tests PRIVATE Qt6::Test Qt6::Core)
+    add_test(NAME goim_client_model_tests COMMAND goim_client_model_tests)
+
+    qt_add_executable(goim_client_storage_tests
+        tests/tst_storage.cpp
+        src/protocol/Protocol.h
+        src/protocol/Protocol.cpp
+        src/protocol/Types.h
+        src/storage/LocalStore.h
+        src/storage/LocalStore.cpp
+    )
+    set_target_properties(goim_client_storage_tests PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
+    target_include_directories(goim_client_storage_tests PRIVATE src)
+    target_link_libraries(goim_client_storage_tests PRIVATE Qt6::Test Qt6::Core Qt6::Sql)
+    add_test(NAME goim_client_storage_tests COMMAND goim_client_storage_tests)
 endif()

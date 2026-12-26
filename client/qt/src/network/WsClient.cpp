@@ -33,8 +33,16 @@ WsClient::WsClient(const QUrl &httpBaseUrl, QObject *parent)
     connect(&m_socket, QOverload<QAbstractSocket::SocketError>::of(&QWebSocket::errorOccurred), this,
             [this](QAbstractSocket::SocketError) {
         if (!m_manualDisconnect) {
-            emit transportError(m_socket.errorString());
-            scheduleReconnect();
+            const QString error = m_socket.errorString();
+            if (error.contains(QStringLiteral("401"), Qt::CaseInsensitive)
+                || error.contains(QStringLiteral("Unauthorized"), Qt::CaseInsensitive)
+                || error.contains(QStringLiteral("Forbidden"), Qt::CaseInsensitive)) {
+                m_reconnectTimer.stop();
+                emit authenticationRequired(error);
+            } else {
+                emit transportError(error);
+                scheduleReconnect();
+            }
         }
     });
     connect(&m_reconnectTimer, &QTimer::timeout, this, &WsClient::openSocket);
@@ -87,6 +95,24 @@ void WsClient::sendText(const QString &conversationId, const QString &clientMsgI
         {QStringLiteral("conversation_id"), conversationId},
         {QStringLiteral("msg_type"), QStringLiteral("text")},
         {QStringLiteral("content"), QJsonObject{{QStringLiteral("text"), text}}},
+    };
+    const QJsonObject envelope = buildEnvelope(QStringLiteral("message.send"), clientMsgId, payload);
+    m_socket.sendTextMessage(QString::fromUtf8(QJsonDocument(envelope).toJson(QJsonDocument::Compact)));
+}
+
+void WsClient::sendAttachment(const QString &conversationId, const QString &clientMsgId,
+                              MessageKind kind, const QString &attachmentId)
+{
+    if (!m_ready) {
+        emit transportError(QStringLiteral("实时连接尚未就绪，附件消息已保存在本机等待重发"));
+        return;
+    }
+    const QString type = kind == MessageKind::Image ? QStringLiteral("image") : QStringLiteral("file");
+    const QJsonObject payload{
+        {QStringLiteral("client_msg_id"), clientMsgId},
+        {QStringLiteral("conversation_id"), conversationId},
+        {QStringLiteral("msg_type"), type},
+        {QStringLiteral("content"), QJsonObject{{QStringLiteral("attachment_id"), attachmentId}}},
     };
     const QJsonObject envelope = buildEnvelope(QStringLiteral("message.send"), clientMsgId, payload);
     m_socket.sendTextMessage(QString::fromUtf8(QJsonDocument(envelope).toJson(QJsonDocument::Compact)));
@@ -148,7 +174,12 @@ void WsClient::handleText(const QString &payload)
         message.conversationId = data.value(QStringLiteral("conversation_id")).toString();
         message.senderId = data.value(QStringLiteral("sender_id")).toString();
         message.seq = data.value(QStringLiteral("seq")).toString();
-        message.text = data.value(QStringLiteral("content")).toObject().value(QStringLiteral("text")).toString();
+        const QJsonObject content = data.value(QStringLiteral("content")).toObject();
+        message.text = content.value(QStringLiteral("text")).toString();
+        message.attachmentId = content.value(QStringLiteral("attachment_id")).toString();
+        const int msgType = data.value(QStringLiteral("msg_type")).toInt(1);
+        message.kind = msgType == 2 ? MessageKind::Image : msgType == 3 ? MessageKind::File
+                                                                      : msgType == 4 ? MessageKind::System : MessageKind::Text;
         message.createdAt = QDateTime::fromString(data.value(QStringLiteral("created_at")).toString(), Qt::ISODateWithMs);
         message.state = MessageState::Received;
         emit messagePushed(message);

@@ -11,6 +11,7 @@
 /server/build/
 /bin/
 /client/qt/build*/
+/client/build-*/
 CMakeLists.txt.user
 
 # Runtime data, logs and local databases

@@ -2,7 +2,7 @@
 
 本目录是独立 CMake 工程，固定使用 Qt 6、C++17、Widgets、Network、WebSockets、SQL（SQLite）与 Qt Test。它与 `server/` 的 Go 模块和构建流程完全独立。
 
-## 当前实现（M2 客户端外壳）
+## 当前实现
 
 - 登录/注册窗口：用户名、密码、昵称、确认密码、忙碌态与错误提示；调用真实 `/api/v1/auth/login`、`/api/v1/auth/register`，不含静态假数据。
 - 异步 HTTP：`QNetworkAccessManager`，统一解析 `Result<T>` 与错误消息，15 秒传输超时。
@@ -15,7 +15,13 @@
 - `ChatController` 只在本地持久化成功后发送；服务端拒绝时标记失败，可重试标志随信号交给后续 UI/重发逻辑。
 - `SyncManager`（M5）：统一处理登录、WebSocket 重连、实时 seq 缺口与 30 秒周期对账四个触发；全局最多并行同步 3 个会话，同一会话 in-flight 时只置 dirty，不重复发请求；每次异步回调校验账号代次，退出或切换账号后的旧响应不会写入新缓存。
 - 同步先拉全量会话摘要并保存权威未读/游标，再从本地 `last_contiguous_seq` 按 100 条分页补拉；历史不重复增加未读，每条消息提交 SQLite 后才在事务内推进连续游标，完成后发送 `message.delivered`。
-- 会话摘要接入会话列表；选择真实会话后可编辑并发送消息。消息气泡、失败重试按钮和完整历史渲染仍待 Qt 6 环境与后续 UI 提交。
+- 会话摘要接入会话列表；选择真实会话后加载本地历史并可编辑、发送与重试消息。
+- 消息界面（2026-12-26 完善）：`MessageModel` 按十进制 seq 数值排序、按 client_msg_id 合并 pending/accepted/push；自绘聊天气泡区分左右、时间与“发送中/已发送/已送达/发送失败”，长文本自动换行，失败气泡可点击重试。
+- 会话列表使用自绘 Delegate 显示头像、名称、最后消息、时间与未读角标；发送或收到消息立即更新摘要。
+- 联系人窗口支持用户搜索、发送/接受/拒绝好友申请、好友列表、发起单聊与删除；群组窗口支持搜索选人创建群、成员列表、邀请、移除/退出与管理员设置。
+- 附件：编辑器提供附件按钮与上传进度；图片/文件在 WS 发送前先 HTTP multipart 上传并绑定，消息气泡显示下载/打开按钮，下载走鉴权代理和 `QSaveFile`，完成后可调用系统默认程序打开。
+- 会话可靠性：支持 pending 重连后同 UUID 重发、永久失败状态、输入框 Enter 发送 / Shift+Enter 换行、WS 认证失效后 Refresh 轮换并重新握手。
+- SQLite 连续游标保持数值语义；摘要、乱序推送和 accepted 均不会用较小 seq 覆盖较大的 `last_seq`。
 
 ## 构建
 
@@ -36,6 +42,6 @@ ctest --test-dir client/qt/build --output-on-failure
 
 ## 当前验证结果
 
-2026-12-26 已通过 MSYS2 安装 Qt 6.10.0 与 Qt Creator。使用 MSYS2 GCC 15.2.0、MinGW Makefiles 配置 `client/qt/build-qt6` 成功；`goim_client.exe` 与 `goim_client_tests.exe` 均成功链接，`ctest` 1/1 通过，客户端完成 3 秒启动冒烟且进程保持运行。
+2026-12-26 已通过 MSYS2 安装 Qt 6.10.0 与 Qt Creator。使用 MSYS2 GCC 15.2.0、MinGW Makefiles 配置 `client/qt/build-qt6`，新增客户端源码编译、链接成功；部署 Qt 与 MinGW 运行库后，`ctest` 3/3 通过（协议、消息模型、SQLite 游标/去重/缺口）。
 
-已验证范围是 CMake 配置、C++/Qt 编译、协议 Qt Test 和启动冒烟；登录/注册/主窗的真实鼠标键盘交互、最小尺寸和视觉截图验收仍待继续。
+实际窗口验收：使用真实 Go 服务端完成注册、登录、主窗口、会话摘要同步、会话选择、消息输入与 Enter 发送，消息气泡显示“已发送”；联系人窗口搜索到真实用户；群组创建/成员管理窗口可正常打开。测试期间未操作或关闭项目所有者已经登录的旧客户端窗口。

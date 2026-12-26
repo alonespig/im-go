@@ -17,6 +17,8 @@ public:
     void disconnectFromServer();
     bool isReady() const;
     void sendText(const QString &conversationId, const QString &clientMsgId, const QString &text);
+    void sendAttachment(const QString &conversationId, const QString &clientMsgId,
+                        MessageKind kind, const QString &attachmentId);
     void sendDelivered(const QString &conversationId, const QString &throughSeq);
     void sendRead(const QString &conversationId, const QString &throughSeq);
 
@@ -27,6 +29,7 @@ signals:
     void messagePushed(const ChatMessage &message);
     void serverError(const QString &requestId, int code, const QString &message, bool retryable);
     void transportError(const QString &message);
+    void authenticationRequired(const QString &message);
 
 private:
     void openSocket();

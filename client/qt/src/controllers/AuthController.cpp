@@ -73,11 +73,44 @@ void AuthController::registerAccount(const QString &username, const QString &pas
 
 void AuthController::logout()
 {
+    m_refreshing = false;
     if (m_session->isAuthenticated()) {
         m_http->postJson(QStringLiteral("/api/v1/auth/logout"), QJsonObject{}, [](const QJsonObject &) {}, [](int, const QString &) {});
     }
     m_http->clearAccessToken();
     m_session->clear();
+}
+
+void AuthController::refreshSession()
+{
+    if (m_refreshing)
+        return;
+    if (!m_session->isAuthenticated() || m_session->tokens().refreshToken.isEmpty()) {
+        emit sessionExpired(QStringLiteral("登录会话已失效，请重新登录"));
+        return;
+    }
+    m_refreshing = true;
+    const QString refreshToken = m_session->tokens().refreshToken;
+    m_http->postJson(QStringLiteral("/api/v1/auth/refresh"),
+        QJsonObject{{QStringLiteral("refresh_token"), refreshToken}},
+        [this](const QJsonObject &data) {
+            m_refreshing = false;
+            SessionTokens tokens = m_session->tokens();
+            tokens.accessToken = data.value(QStringLiteral("access_token")).toString();
+            tokens.refreshToken = data.value(QStringLiteral("refresh_token")).toString();
+            tokens.expiresAt = QDateTime::fromString(data.value(QStringLiteral("expires_at")).toString(), Qt::ISODateWithMs);
+            if (tokens.accessToken.isEmpty() || tokens.refreshToken.isEmpty()) {
+                emit sessionExpired(QStringLiteral("刷新会话响应无效，请重新登录"));
+                return;
+            }
+            m_http->setAccessToken(tokens.accessToken);
+            m_session->setSession(tokens);
+            emit sessionRefreshed();
+        },
+        [this](int, const QString &message) {
+            m_refreshing = false;
+            emit sessionExpired(message);
+        });
 }
 
 void AuthController::setBusy(bool busy)

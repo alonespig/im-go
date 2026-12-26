@@ -27,6 +27,10 @@ QVariant ConversationModel::data(const QModelIndex &index, int role) const
         return QVariant::fromValue(item.unreadCount);
     case LastTimeRole:
         return item.lastMessageAt;
+    case TypeRole:
+        return item.type;
+    case PeerIdRole:
+        return item.peerId;
     default:
         return {};
     }
@@ -44,4 +48,20 @@ void ConversationModel::clear()
     beginResetModel();
     m_conversations.clear();
     endResetModel();
+}
+
+void ConversationModel::updatePreview(const QString &conversationId, const QString &preview,
+                                      const QDateTime &time, quint64 unreadIncrement)
+{
+    for (int row = 0; row < m_conversations.size(); ++row) {
+        ConversationSummary &item = m_conversations[row];
+        if (item.id != conversationId)
+            continue;
+        item.lastMessage = preview;
+        item.lastMessageAt = time;
+        if (unreadIncrement > 0)
+            item.unreadCount += unreadIncrement;
+        emit dataChanged(index(row), index(row), {PreviewRole, LastTimeRole, UnreadRole});
+        return;
+    }
 }

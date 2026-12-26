@@ -2,6 +2,12 @@
 
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QFile>
+#include <QFileInfo>
+#include <QHttpMultiPart>
+#include <QMimeDatabase>
+#include <QSaveFile>
+#include <memory>
 
 namespace {
 constexpr int kTransferTimeoutMs = 15000;
@@ -30,7 +36,11 @@ QNetworkRequest HttpClient::makeRequest(const QString &path, bool jsonBody) cons
     QString basePath = url.path();
     if (basePath.endsWith(QLatin1Char('/')))
         basePath.chop(1);
-    url.setPath(basePath + path);
+    const int queryIndex = path.indexOf(QLatin1Char('?'));
+    const QString pathPart = queryIndex >= 0 ? path.left(queryIndex) : path;
+    const QString queryPart = queryIndex >= 0 ? path.mid(queryIndex + 1) : QString();
+    url.setPath(basePath + pathPart);
+    url.setQuery(queryPart, QUrl::StrictMode);
 
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::ContentTypeHeader,
@@ -63,6 +73,25 @@ void HttpClient::getJsonValue(const QString &path, ValueSuccessHandler onSuccess
     QNetworkReply *reply = m_network.get(makeRequest(path, false));
     connect(reply, &QNetworkReply::finished, this, [this, reply, onSuccess = std::move(onSuccess), onError = std::move(onError)]() {
         finishValueReply(reply, onSuccess, onError);
+    });
+}
+
+void HttpClient::patchJson(const QString &path, const QJsonObject &payload,
+                           SuccessHandler onSuccess, ErrorHandler onError)
+{
+    QNetworkReply *reply = m_network.sendCustomRequest(
+        makeRequest(path, true), QByteArray("PATCH"),
+        QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, onSuccess = std::move(onSuccess), onError = std::move(onError)]() {
+        finishReply(reply, onSuccess, onError);
+    });
+}
+
+void HttpClient::deleteJson(const QString &path, SuccessHandler onSuccess, ErrorHandler onError)
+{
+    QNetworkReply *reply = m_network.deleteResource(makeRequest(path, false));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, onSuccess = std::move(onSuccess), onError = std::move(onError)]() {
+        finishReply(reply, onSuccess, onError);
     });
 }
 
@@ -110,4 +139,79 @@ void HttpClient::finishValueReply(QNetworkReply *reply, ValueSuccessHandler onSu
         onError(-1, QStringLiteral("网络连接失败：%1").arg(networkMessage));
     else
         onError(-2, QStringLiteral("服务器返回了无法识别的响应（HTTP %1）").arg(httpStatus));
+}
+
+void HttpClient::uploadFile(const QString &path, const QString &localFilePath,
+                            ProgressHandler onProgress, SuccessHandler onSuccess, ErrorHandler onError)
+{
+    auto *file = new QFile(localFilePath);
+    if (!file->open(QIODevice::ReadOnly)) {
+        const QString message = QStringLiteral("无法读取文件：%1").arg(file->errorString());
+        delete file;
+        onError(-3, message);
+        return;
+    }
+    auto *multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+    QHttpPart filePart;
+    const QFileInfo info(localFilePath);
+    const QString safeName = info.fileName().remove(QLatin1Char('"'));
+    filePart.setHeader(QNetworkRequest::ContentDispositionHeader,
+                       QStringLiteral("form-data; name=\"file\"; filename=\"%1\"").arg(safeName));
+    filePart.setHeader(QNetworkRequest::ContentTypeHeader, QMimeDatabase().mimeTypeForFile(info).name());
+    file->setParent(multiPart);
+    filePart.setBodyDevice(file);
+    multiPart->append(filePart);
+
+    QNetworkRequest request = makeRequest(path, false);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QVariant());
+    QNetworkReply *reply = m_network.post(request, multiPart);
+    multiPart->setParent(reply);
+    connect(reply, &QNetworkReply::uploadProgress, this, [onProgress](qint64 received, qint64 total) {
+        onProgress(received, total);
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, onSuccess = std::move(onSuccess), onError = std::move(onError)]() {
+        finishReply(reply, onSuccess, onError);
+    });
+}
+
+void HttpClient::downloadFile(const QString &path, const QString &localFilePath,
+                              ProgressHandler onProgress, DownloadHandler onSuccess, ErrorHandler onError)
+{
+    auto file = std::make_shared<QSaveFile>(localFilePath);
+    if (!file->open(QIODevice::WriteOnly)) {
+        onError(-3, QStringLiteral("无法写入文件：%1").arg(file->errorString()));
+        return;
+    }
+    QNetworkReply *requestReply = m_network.get(makeRequest(path, false));
+    connect(requestReply, &QNetworkReply::readyRead, this, [requestReply, file]() {
+        file->write(requestReply->readAll());
+    });
+    connect(requestReply, &QNetworkReply::downloadProgress, this, [onProgress](qint64 received, qint64 total) {
+        onProgress(received, total);
+    });
+    connect(requestReply, &QNetworkReply::finished, this,
+            [requestReply, onSuccess = std::move(onSuccess), onError = std::move(onError), file,
+             localFilePath]() mutable {
+        const QByteArray remaining = requestReply->readAll();
+        if (!remaining.isEmpty())
+            file->write(remaining);
+        const int status = requestReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QNetworkReply::NetworkError networkError = requestReply->error();
+        const QString networkMessage = requestReply->errorString();
+        requestReply->deleteLater();
+        if (networkError != QNetworkReply::NoError || status < 200 || status >= 300) {
+            const ApiEnvelope envelope = parseEnvelope(remaining);
+            file->cancelWriting();
+            if (envelope.valid)
+                onError(envelope.code, envelope.message);
+            else
+                onError(-1, QStringLiteral("下载失败：%1").arg(networkMessage));
+            return;
+        }
+        if (!file->commit()) {
+            onError(-3, QStringLiteral("保存文件失败：%1").arg(file->errorString()));
+            return;
+        }
+        onSuccess(localFilePath);
+    });
 }

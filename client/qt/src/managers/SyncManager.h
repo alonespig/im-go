@@ -32,6 +32,7 @@ signals:
     void stateChanged(const QString &state);
     void conversationsUpdated(const QVector<ConversationSummary> &conversations);
     void conversationSynced(const QString &conversationId, const QString &cursor);
+    void messagesStored(const QString &conversationId);
     void reconnectSyncCompleted();
     void syncError(const QString &message);
 

@@ -15,12 +15,15 @@ public:
     void login(const QString &username, const QString &password);
     void registerAccount(const QString &username, const QString &password, const QString &nickname);
     void logout();
+    void refreshSession();
 
 signals:
     void busyChanged(bool busy);
     void loginSucceeded();
     void registerSucceeded();
     void errorOccurred(const QString &message);
+    void sessionRefreshed();
+    void sessionExpired(const QString &message);
 
 private:
     void setBusy(bool busy);
@@ -28,4 +31,5 @@ private:
     HttpClient *m_http;
     SessionManager *m_session;
     bool m_busy = false;
+    bool m_refreshing = false;
 };

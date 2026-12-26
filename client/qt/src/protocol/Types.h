@@ -47,6 +47,13 @@ enum class MessageState {
     Failed,
 };
 
+enum class MessageKind {
+    Text = 1,
+    Image = 2,
+    File = 3,
+    System = 4,
+};
+
 struct ChatMessage {
     QString id;
     QString clientMsgId;
@@ -56,4 +63,28 @@ struct ChatMessage {
     QString text;
     QDateTime createdAt;
     MessageState state = MessageState::Pending;
+    MessageKind kind = MessageKind::Text;
+    QString attachmentId;
+    QString fileName;
+    qint64 fileSize = 0;
+    QString localPath;
+    int progress = -1;
+};
+
+struct FriendRequestItem {
+    QString id;
+    QString requesterId;
+    QString targetId;
+    QString requesterName;
+    QString targetName;
+    QString remark;
+    int status = 0;
+};
+
+struct GroupMemberItem {
+    QString userId;
+    QString username;
+    QString nickname;
+    int role = 0;
+    QString joinedSeq;
 };

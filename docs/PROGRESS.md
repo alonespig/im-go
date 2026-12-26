@@ -448,3 +448,34 @@ PATH="/g/mingw64/bin:$PATH" CC="G:/mingw64/bin/gcc.exe" go test -race ./...
 - `ctest --test-dir client/qt/build-qt6 --output-on-failure`：1/1 通过，用时 0.86 秒。
 - 启动冒烟：`goim_client.exe --server http://127.0.0.1:8080` 运行 3 秒后仍存活，随后由验收脚本正常停止。
 - 仍未完成真实登录/注册/主窗鼠标键盘交互、截图、最小尺寸、视觉规范、完整群管理和附件 UI 验收；不能将构建通过等同于完整界面验收。
+
+---
+
+## Qt 客户端功能完善与真实窗口联调
+
+### 完成项
+
+- 新增 `MessageModel` 与 `MessageDelegate`：按 seq 数值排序、pending/accepted 按 client_msg_id 合并，消息气泡区分收发方向、时间与发送/送达/失败状态，长文本换行；失败气泡可点击重试。
+- 新增 `ConversationDelegate`：会话行显示头像首字、名称、最后消息预览、时间与未读数；消息发送/收到后立即更新会话摘要。
+- 联系人窗口实现用户搜索、好友申请发送、收到申请接受/拒绝、好友列表、删除好友与发起单聊。
+- 群组窗口实现搜索选人、创建群聊、成员列表、邀请、移除/退出、设置/取消管理员。
+- 聊天编辑器增加附件按钮、上传进度、图片/文件消息下载按钮；客户端先 multipart 上传，再以 attachment_id 发送 WS 消息，下载使用鉴权代理和 `QSaveFile`。
+- 新增 WS 认证失效恢复：刷新 token 轮换成功后以新 access token 重新握手；重连同步完成后按原 client_msg_id、原正文/附件重发 pending，永久业务错误留在 failed 状态。
+- SQLite 摘要与推送使用数值比较保留较大 last_seq，修复乱序较小 seq 覆盖摘要以及摘要更新未在同一事务内推进游标的问题。
+- 注册成功后自动返回登录页并带入用户名。
+
+### 实际编译与测试
+
+```text
+cmake --build client/qt/build-qt6 -j 4       成功
+ctest --test-dir client/qt/build-qt6          3/3 通过
+```
+
+新增 Qt Test：`tst_models.cpp` 验证 client_msg_id 合并、9 < 10 数值排序、失败与进度；`tst_storage.cpp` 验证 pending→accepted、seq3 先到不推进、补 seq2 后游标一次推进到 3、去重与列表。
+
+### 实际窗口交互验收
+
+- 通过窗口自动化在真实运行的 Go 服务端上注册测试账号、自动返回登录、登录进入主窗，状态显示“在线”。
+- 使用 API 建立独立单聊测试数据后重新登录，会话摘要与联系人名称正确出现；选择会话发送中文消息，真实 WS accepted 后截图可见右侧消息气泡、“已发送”和时间，会话预览即时刷新。
+- 打开联系人窗口搜索已有用户名，服务端返回并显示用户；打开群组窗口，创建群聊与成员管理页控件完整可用。
+- 暂未通过真实 MinIO 在 Qt 窗口执行图片上传/下载与大文件进度验收；该后端流程另行使用真实隔离 MinIO 测试。

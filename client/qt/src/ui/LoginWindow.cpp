@@ -173,3 +173,13 @@ void LoginWindow::showMessage(const QString &message, bool error)
     m_message->setText(message);
     m_message->setVisible(!message.isEmpty());
 }
+
+void LoginWindow::registrationSucceeded()
+{
+    m_loginUsername->setText(m_registerUsername->text().trimmed());
+    m_loginPassword->clear();
+    m_registerPassword->clear();
+    m_registerConfirm->clear();
+    switchPage(0);
+    showMessage(QStringLiteral("注册成功，请使用新账号登录"), false);
+}

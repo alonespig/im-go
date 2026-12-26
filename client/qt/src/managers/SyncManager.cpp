@@ -205,7 +205,12 @@ void SyncManager::fetchHistoryPage(const QString &conversationId, const QString 
                 message.conversationId = object.value(QStringLiteral("conversation_id")).toString();
                 message.senderId = object.value(QStringLiteral("sender_id")).toString();
                 message.seq = object.value(QStringLiteral("seq")).toString();
-                message.text = object.value(QStringLiteral("content")).toObject().value(QStringLiteral("text")).toString();
+                const QJsonObject content = object.value(QStringLiteral("content")).toObject();
+                message.text = content.value(QStringLiteral("text")).toString();
+                message.attachmentId = content.value(QStringLiteral("attachment_id")).toString();
+                const int msgType = object.value(QStringLiteral("msg_type")).toInt(1);
+                message.kind = msgType == 2 ? MessageKind::Image : msgType == 3 ? MessageKind::File
+                                                                              : msgType == 4 ? MessageKind::System : MessageKind::Text;
                 message.createdAt = QDateTime::fromString(object.value(QStringLiteral("created_at")).toString(), Qt::ISODateWithMs);
                 message.state = message.senderId == m_session->tokens().user.id ? MessageState::Accepted : MessageState::Received;
                 QString storeError;
@@ -242,6 +247,7 @@ void SyncManager::completeConversation(const QString &conversationId)
     const QString cursor = m_store->lastContiguousSeq(conversationId, joined);
     m_socket->sendDelivered(conversationId, cursor);
     emit conversationSynced(conversationId, cursor);
+    emit messagesStored(conversationId);
     if (m_dirty.remove(conversationId) && iterator != m_summaries.cend())
         scheduleConversation(*iterator);
     processQueue();
