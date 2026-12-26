@@ -1,4 +1,5 @@
 #include "ui/ContactsDialog.h"
+#include "ui/RequestBadge.h"
 
 #include "controllers/SocialController.h"
 #include "ui/Avatar.h"
@@ -195,6 +196,12 @@ QWidget *ContactsDialog::createDirectory()
     m_newFriends->setObjectName("newFriends");
     m_newFriends->setIconSize(QSize(22, 22));
     m_newFriends->setCheckable(true);
+    auto *badge = new RequestBadge(m_newFriends, Qt::AlignVCenter);
+    connect(m_social, &SocialController::pendingCountChanged, badge, &RequestBadge::setCount);
+    connect(m_social, &SocialController::pendingCountChanged, this, [this]() {
+        if (isVisible() && isEnabled() && m_pages->currentWidget() == m_inbox && m_received->isChecked())
+            m_social->loadRequests(false, m_page);
+    });
     layout->addWidget(m_newFriends);
     m_directoryTitle = new QToolButton;
     m_directoryTitle->setObjectName("directoryTitle");
@@ -278,8 +285,7 @@ QWidget *ContactsDialog::createRequestsPage()
     pager->addStretch();
     layout->addLayout(pager);
     connect(reload, &QPushButton::clicked, this, [this]() {
-        showRequests(m_sent->isChecked());
-        m_social->loadFriends();
+        refresh();
     });
     connect(add, &QPushButton::clicked, this, &ContactsDialog::showSearch);
     connect(m_received, &QPushButton::clicked, this, [this]() { showRequests(false); });
@@ -473,6 +479,7 @@ void ContactsDialog::refresh()
     setError({});
     if (m_users.isEmpty())
         m_directoryHint->setText(QStringLiteral("正在加载联系人…"));
+    m_social->refreshPendingCount();
     m_social->loadFriends();
     if (m_pages->currentWidget() == m_inbox)
         showRequests(m_sent->isChecked());

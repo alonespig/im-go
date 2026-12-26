@@ -47,8 +47,17 @@ SocialController::SocialController(HttpClient *http, SessionManager *session, QO
     , m_http(http)
     , m_session(session)
 {
+    m_pendingTimer.setInterval(5000);
+    connect(&m_pendingTimer, &QTimer::timeout, this, &SocialController::refreshPendingCount);
     connect(session, &SessionManager::sessionChanged, this, [this]() {
-        if (!m_session->isAuthenticated()) {
+        if (m_session->isAuthenticated()) {
+            m_pendingTimer.start();
+            refreshPendingCount();
+        } else {
+            m_pendingTimer.stop();
+            ++m_pendingGeneration;
+            m_checkingPending = false;
+            setPendingCount(0);
             ++m_friendGeneration;
             ++m_requestGeneration;
             ++m_searchGeneration;
@@ -56,6 +65,34 @@ SocialController::SocialController(HttpClient *http, SessionManager *session, QO
             emit contactsReset();
         }
     });
+}
+
+void SocialController::setPendingCount(int count)
+{
+    if (count == m_pendingCount || count < 0)
+        return;
+    m_pendingCount = count;
+    emit pendingCountChanged(count);
+}
+
+void SocialController::refreshPendingCount()
+{
+    if (!m_session->isAuthenticated() || m_checkingPending)
+        return;
+    m_checkingPending = true;
+    const auto generation = ++m_pendingGeneration;
+    // 只取待处理的收件总数，不受申请列表的分页、筛选和当前选中页影响。
+    m_http->getJson(QStringLiteral("/api/v1/friends/requests?direction=received&status=0&page=1&page_size=1"),
+        [this, generation](const QJsonObject &result) {
+            if (generation != m_pendingGeneration)
+                return;
+            m_checkingPending = false;
+            setPendingCount(result.value(QStringLiteral("total")).toInt(-1));
+        },
+        [this, generation](int, const QString &) {
+            if (generation == m_pendingGeneration)
+                m_checkingPending = false;
+        });
 }
 
 void SocialController::searchUsers(const QString &keyword)
@@ -142,6 +179,12 @@ void SocialController::respondFriendRequest(const QString &requestId, const QStr
         [this, account, action](const QJsonObject &) {
             if (account != m_accountGeneration)
                 return;
+            if (action != QStringLiteral("cancel")) {
+                ++m_pendingGeneration;
+                m_checkingPending = false;
+                setPendingCount(m_pendingCount - 1);
+                refreshPendingCount();
+            }
             emit friendRequestChanged();
             emit operationSucceeded(QStringLiteral("已处理好友申请"));
             if (action == QStringLiteral("accept"))

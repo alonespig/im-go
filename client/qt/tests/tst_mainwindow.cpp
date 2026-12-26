@@ -135,6 +135,7 @@ private slots:
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
         QStringList changes;
+        int pending = 23;
         bool removed = false;
         connect(&server, &QTcpServer::newConnection, this, [&]() {
             auto *socket = server.nextPendingConnection();
@@ -153,7 +154,10 @@ private slots:
                 const QByteArray friendInfo = R"({"id":"2","username":"lin","nickname":"Lin","avatar_key":"p2","status":1})";
                 const QByteArray ownInfo = R"({"id":"1","username":"alice","nickname":"Alice","status":1})";
                 QByteArray data = "{}";
-                if (method == "GET" && path.startsWith("/api/v1/friends/requests?")) {
+                if (method == "GET" && path.contains("status=0")) {
+                    QCOMPARE(path, QByteArray("/api/v1/friends/requests?direction=received&status=0&page=1&page_size=1"));
+                    data = R"({"total":)" + QByteArray::number(pending) + R"(,"items":[]})";
+                } else if (method == "GET" && path.startsWith("/api/v1/friends/requests?")) {
                     const bool sent = path.contains("direction=sent");
                     QVERIFY(sent || path.contains("direction=received"));
                     data = R"({"total":1,"items":[{"id":"42","status":0,"requester":)"
@@ -163,6 +167,8 @@ private slots:
                                    : R"({"total":1,"items":[)" + friendInfo + "]}";
                 } else if (method == "PATCH" && path == "/api/v1/friends/requests/42") {
                     changes << QJsonDocument::fromJson(body).object().value("action").toString();
+                    if (changes.last() != "cancel")
+                        --pending;
                 } else if (method == "DELETE" && path == "/api/v1/friends/2") {
                     removed = true;
                     changes << "delete";
@@ -179,6 +185,12 @@ private slots:
         SessionManager session;
         SocialController social(&http, &session);
         ContactsDialog contacts(&social);
+        SessionTokens login;
+        login.accessToken = "test";
+        login.user.id = "1";
+        session.setSession(login);
+        auto *badge = contacts.findChild<QLabel *>("requestBadge");
+        QVERIFY(badge);
         contacts.resize(900, 600);
         contacts.show();
         QVERIFY(QTest::qWaitForWindowExposed(&contacts));
@@ -191,11 +203,14 @@ private slots:
         auto *list = contacts.findChild<QListWidget *>("contactList");
         QTRY_COMPARE(list->count(), 1);
         QTRY_COMPARE(peer, QStringLiteral("2"));
+        QTRY_COMPARE(badge->text(), QStringLiteral("23"));
+        QVERIFY(badge->isVisible());
         auto *accept = contacts.findChild<QPushButton *>("acceptFriend");
         QVERIFY(accept && accept->isVisible());
         accept->click();
         QTRY_COMPARE(changes, QStringList{"accept"});
         QTRY_VERIFY(contacts.isEnabled());
+        QTRY_COMPARE(badge->text(), QStringLiteral("22"));
         peer.clear();
         const auto tabs = contacts.findChildren<QPushButton *>("requestTab");
         QCOMPARE(tabs.size(), 2);
@@ -226,6 +241,16 @@ private slots:
         }
         QTRY_COMPARE(list->count(), 0);
         QCOMPARE(changes, QStringList({"accept", "cancel", "delete"}));
+        QCOMPARE(badge->text(), QStringLiteral("22"));
+        pending = 1;
+        social.refreshPendingCount();
+        QTRY_COMPARE(badge->text(), QStringLiteral("1"));
+        social.respondFriendRequest("42", "reject");
+        QTRY_VERIFY(badge->isHidden());
+        pending = 105;
+        QTRY_VERIFY_WITH_TIMEOUT((social.refreshPendingCount(), badge->text() == "99+"), 2000);
+        session.clear();
+        QVERIFY(badge->isHidden());
     }
 
     void rendersContactsGroupsAndSettings()
@@ -244,6 +269,8 @@ private slots:
         MainWindow window(&conversations, &messages);
         ContactsDialog contacts(&social, &window);
         window.setContactsWorkspace(&contacts);
+        connect(&social, &SocialController::pendingCountChanged, &window, &MainWindow::setPendingCount);
+        social.pendingCountChanged(2);
         connect(&window, &MainWindow::contactsRequested, &contacts, [&]() {
             window.showContactsWorkspace();
             contacts.refresh();
@@ -261,6 +288,12 @@ private slots:
         QCOMPARE(buttons.size(), 5);
         buttons.at(1)->click();
         QVERIFY(contacts.isVisible());
+        const auto badges = window.findChildren<QLabel *>("requestBadge");
+        QCOMPARE(badges.size(), 2);
+        for (auto *badge : badges) {
+            QVERIFY(badge->isVisible());
+            QCOMPARE(badge->text(), QStringLiteral("2"));
+        }
         auto button = [&contacts](const QString &title) -> QPushButton * {
             for (auto *candidate : contacts.findChildren<QPushButton *>()) {
                 if (candidate->isVisible() && candidate->text().trimmed() == title)
@@ -285,6 +318,9 @@ private slots:
         QVERIFY(button("接受") && button("拒绝") && button("我发出的"));
         if (!path.isEmpty())
             QVERIFY(window.grab().save(path + ".requests.png"));
+        social.pendingCountChanged(0);
+        for (auto *badge : badges)
+            QVERIFY(badge->isHidden());
         button("我发出的")->click();
         social.requestsLoaded({{"6", zhou, QStringLiteral("你好，我是 Alice。"), 0, now}}, 1, 2);
         applyPreviewPhotos(contacts);

@@ -71,6 +71,7 @@ int main(int argc, char *argv[])
     MainWindow mainWindow(&conversations, &messages);
     ContactsDialog contactsDialog(&social, &mainWindow);
     mainWindow.setContactsWorkspace(&contactsDialog);
+    QObject::connect(&social, &SocialController::pendingCountChanged, &mainWindow, &MainWindow::setPendingCount);
     GroupDialog groupDialog(&social, &session, &mainWindow);
     SettingsDialog settingsDialog(&mainWindow);
     ImagePreviewDialog imagePreviewDialog(&mainWindow);

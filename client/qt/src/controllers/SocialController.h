@@ -4,6 +4,7 @@
 
 #include <QObject>
 #include <QVector>
+#include <QTimer>
 
 class HttpClient;
 class SessionManager;
@@ -15,6 +16,7 @@ public:
     SocialController(HttpClient *http, SessionManager *session, QObject *parent = nullptr);
 
     void searchUsers(const QString &keyword);
+    void refreshPendingCount();
     void loadRequests(bool sent, int page = 1);
     void sendFriendRequest(const QString &targetUserId, const QString &remark);
     void respondFriendRequest(const QString &requestId, const QString &action);
@@ -29,6 +31,7 @@ public:
 
 signals:
     void usersFound(const QVector<UserProfile> &users);
+    void pendingCountChanged(int count);
     void requestsLoaded(const QVector<FriendRequestItem> &requests, int page, int pages);
     void requestsFailed(const QString &message);
     void friendsFailed(const QString &message);
@@ -49,6 +52,11 @@ signals:
     void operationFailed(const QString &message);
 
 private:
+    void setPendingCount(int count);
+    QTimer m_pendingTimer;
+    quint64 m_pendingGeneration = 0;
+    bool m_checkingPending = false;
+    int m_pendingCount = 0;
     void loadFriendPage(int page, quint64 generation, QVector<UserProfile> friends);
     quint64 m_friendGeneration = 0;
     quint64 m_requestGeneration = 0;

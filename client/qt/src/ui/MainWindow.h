@@ -9,6 +9,7 @@
 class ConversationModel;
 class ConversationFilterModel;
 class MessageModel;
+class RequestBadge;
 class MessageDelegate;
 class QLabel;
 class QListView;
@@ -44,6 +45,7 @@ public:
     bool isConversationVisiblyActive() const;
     void handleLocalMessageCreated(const ChatMessage &message);
     void resetForAccountChange();
+    void setPendingCount(int count);
     void setContactsWorkspace(QWidget *workspace);
     void showContactsWorkspace();
     void openDirectConversation(const ConversationSummary &conversation);
@@ -89,6 +91,7 @@ private:
     MessageModel *m_messages;
     MessageDelegate *m_messageDelegate = nullptr;
     QPushButton *m_messagesNav = nullptr;
+    RequestBadge *m_requestBadge = nullptr;
     QPushButton *m_contactsNav = nullptr;
     QLabel *m_chatAvatar = nullptr;
     QLabel *m_memberTitle = nullptr;

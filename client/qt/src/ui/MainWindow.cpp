@@ -1,4 +1,5 @@
 #include "ui/MainWindow.h"
+#include "ui/RequestBadge.h"
 #include "ui/Avatar.h"
 #include "ui/Theme.h"
 
@@ -187,6 +188,7 @@ QWidget *MainWindow::createNavigation()
     group->setExclusive(true);
     m_messagesNav = createNavButton(QStringLiteral("消息"), QStringLiteral("chat"), true);
     m_contactsNav = createNavButton(QStringLiteral("联系人"), QStringLiteral("contact_card"), true);
+    m_requestBadge = new RequestBadge(m_contactsNav, Qt::AlignTop);
     auto *groups = createNavButton(QStringLiteral("发起群聊"), QStringLiteral("people_team"));
     group->addButton(m_messagesNav, 0);
     group->addButton(m_contactsNav, 1);
@@ -760,6 +762,11 @@ void MainWindow::resetForAccountChange()
     m_conversationList->clearSelection();
     m_uploadProgress->hide();
     updateComposerState();
+}
+
+void MainWindow::setPendingCount(int count)
+{
+    m_requestBadge->setCount(count);
 }
 
 void MainWindow::setContactsWorkspace(QWidget *workspace)
