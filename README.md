@@ -2,6 +2,7 @@
 
 GoIM 是一个采用模块化单体部署的 Go 分布式 IM 服务端，以及使用 Qt 6 / C++17 构建的桌面客户端。仓库采用单仓库、多端独立开发的 Monorepo 结构。
 
+- 初次了解项目，建议先读 [GoIM 服务端架构与消息设计](docs/SERVER_DESIGN.md)，跟随一条消息了解跨节点推送、可靠存储与断线补拉。
 - 长期开发约定：[AGENTS.md](AGENTS.md)
 - 实现规格：[DEVELOPMENT_SPEC.md](DEVELOPMENT_SPEC.md)
 - 接管审查：[docs/AUDIT.md](docs/AUDIT.md)

@@ -787,3 +787,10 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 接入 Ctrl+K 搜索、联系人入口与独立图片按钮。使用现有群成员接口显示昵称、人数和可搜索侧栏，窄窗覆盖、宽窗并排。保留既有管理窗口，过滤其他会话的返回结果。无服务端契约变更。
 - `cmake --build client/qt/build-qt6 -j 4` 成功。分别以 Qt offscreen 和 Windows 原生平台运行 `ctest --test-dir client/qt/build-qt6 --output-on-failure` 均为 7/7 通过。检查注册、1240×760 聊天和 900×600 侧栏的 Qt 窗口截图，包含 Windows 125% 缩放。测试覆盖搜索、成员过滤与失败重试、跨会话草稿、Esc 收起、图片按钮命中和账号清理。
 - 窗口测试采用本地样例数据。本轮未连接真实群聊或执行跨节点收发，未对真实 MinIO 做上传验收。
+
+### 服务端架构与消息设计导读
+
+- 新增 [服务端导读](SERVER_DESIGN.md) 和根目录 README 入口。以一条跨节点消息串起发送事务、幂等、Outbox、Redis 路由、回执补拉、群成员边界和附件授权。文档仅使用 Markdown 和内嵌 Mermaid，不修改程序或接口。
+- 在 `server/` 执行 `go test -count=1 ./...`、`go vet ./...`、`go build ./...`，均通过。未启用外部服务集成测试，文中的双节点与故障演练结论引用既有验收记录。
+- 使用 `node --input-type=module` 调用 Mermaid 11.17.2 的 `parse` 和 `render`，5 个流程图均通过解析和 jsdom 结构检查。测试使用模拟尺寸，未验证各 Markdown 阅读器中的实际排版。消息 JSON 解析成功，25 处相对链接目标均存在。
+- 代码走读发现会话摘要的最后一条消息预览可能跨越入群边界。已在导读第 6 节标记，尚未通过集成场景确认。
