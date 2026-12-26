@@ -1,8 +1,7 @@
 #include "ui/LoginWindow.h"
 #include "ui/Theme.h"
 
-#include <QBuffer>
-#include <QFile>
+#include "ui/AvatarInput.h"
 #include <QFileDialog>
 #include <QImageReader>
 #include <QLabel>
@@ -180,47 +179,14 @@ void LoginWindow::clearAvatar()
 
 void LoginWindow::loadAvatar(const QString &path)
 {
-    constexpr qint64 maxBytes = 5 * 1024 * 1024;
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        showMessage(QStringLiteral("无法读取所选图片"), true);
+    QPixmap preview;
+    const auto error = Avatar::readInput(path, 54, m_avatar, preview);
+    if (!error.isEmpty()) {
+        showMessage(error, true);
         return;
     }
-    QByteArray bytes = file.read(maxBytes + 1);
-    if (bytes.size() > maxBytes) {
-        showMessage(QStringLiteral("头像不能超过 5 MiB"), true);
-        return;
-    }
-    QBuffer buffer(&bytes);
-    buffer.open(QIODevice::ReadOnly);
-    QImageReader reader(&buffer);
-    reader.setAutoTransform(true);
-    const QByteArray format = reader.format().toLower();
-    const QSize size = reader.size();
-    if ((format != "png" && format != "jpeg" && format != "gif" && format != "webp")
-        || size.isEmpty() || file.error() != QFile::NoError) {
-        showMessage(QStringLiteral("无法预览此图片，请检查文件或更换格式"), true);
-        return;
-    }
-    if (size.width() > 12000 || size.height() > 12000 || qint64(size.width()) * size.height() > 40000000) {
-        showMessage(QStringLiteral("图片尺寸过大，请缩小后重试"), true);
-        return;
-    }
-    if (qMin(size.width(), size.height()) > 160)
-        reader.setScaledSize(size.scaled(160, 160, Qt::KeepAspectRatioByExpanding));
-    const QImage image = reader.read();
-    if (image.isNull()) {
-        showMessage(QStringLiteral("无法解码所选图片，请更换头像"), true);
-        return;
-    }
-    const int side = qMin(image.width(), image.height());
-    const QImage square = image.copy((image.width() - side) / 2, (image.height() - side) / 2, side, side);
-    QPixmap preview = QPixmap::fromImage(square.scaled(108, 108, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    preview.setDevicePixelRatio(2);
     m_avatarPreview->setPixmap(preview);
     m_avatarPreview->show();
-    // 上传预览时读取的原始内容，避免提交时路径指向其他文件。
-    m_avatar = std::move(bytes);
     m_removeAvatar->show();
     m_chooseAvatar->setText(QStringLiteral("更换头像"));
     showMessage({}, false);

@@ -25,7 +25,7 @@ public:
     void loadFriends();
     void removeFriend(const QString &friendId);
     void startDirectConversation(const QString &peerId);
-    void createGroup(const QString &name, const QStringList &memberIds);
+    void createGroup(const QString &name, const QStringList &memberIds, const QByteArray &avatar = {});
     void syncGroupAvatars(const QVector<ConversationSummary> &items);
     void loadGroupMembers(const QString &conversationId);
     void inviteGroupMembers(const QString &conversationId, const QStringList &memberIds);

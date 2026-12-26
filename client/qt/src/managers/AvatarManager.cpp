@@ -34,24 +34,46 @@ void AvatarManager::request(const QString &userId)
 {
     if (!m_session->isAuthenticated() || !parseDecimalId(userId))
         return;
-    const QString path = cachePath(userId);
+    fetch(userId, cachePath(userId), {});
+}
+
+void AvatarManager::requestGroup(const QString &groupId, const QString &key)
+{
+    if (!m_session->isAuthenticated() || !parseDecimalId(groupId) || key.isEmpty())
+        return;
+    const auto version = QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha256).toHex().left(24);
+    const auto path = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+        + QStringLiteral("/accounts/%1/avatars/group-%2-%3.image")
+              .arg(m_session->tokens().user.id, groupId, QString::fromLatin1(version));
+    fetch(groupId, path, key);
+}
+
+void AvatarManager::fetch(const QString &id, const QString &path, const QString &groupKey)
+{
     if (path.isEmpty() || m_pending.contains(path))
         return;
+    const auto publish = [this, id, path, groupKey]() {
+        if (!groupKey.isEmpty())
+            emit groupReady(id, groupKey, path);
+        else if (cachePath(id) == path)
+            emit ready(id, path);
+    };
     if (QFileInfo::exists(path)) {
-        emit ready(userId, path);
+        publish();
         return;
     }
     QDir().mkpath(QFileInfo(path).absolutePath());
     m_pending.insert(path);
     const auto generation = m_generation;
-    m_http->downloadFile(QStringLiteral("/api/v1/users/%1/avatar").arg(userId), path,
+    const auto endpoint = groupKey.isEmpty() ? QStringLiteral("/api/v1/users/%1/avatar")
+                                             : QStringLiteral("/api/v1/conversations/%1/avatar");
+    m_http->downloadFile(endpoint.arg(id), path,
         [](qint64, qint64) {},
-        [this, userId, path, generation](const QString &savedPath) {
+        [this, path, generation, publish](const QString &) {
             if (generation != m_generation)
                 return;
             m_pending.remove(path);
-            if (cachePath(userId) == path)
-                emit ready(userId, savedPath);
+            publish();
         },
         [this, path, generation](int, const QString &) {
             if (generation == m_generation)

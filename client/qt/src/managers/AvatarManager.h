@@ -14,13 +14,16 @@ class AvatarManager final : public QObject {
 public:
     AvatarManager(HttpClient *http, SessionManager *session, QObject *parent = nullptr);
     void request(const QString &userId);
+    void requestGroup(const QString &groupId, const QString &key);
     void requestProfile(const QString &userId, const QString &avatarKey);
     void clearAccount();
 
 signals:
+    void groupReady(const QString &groupId, const QString &key, const QString &path);
     void ready(const QString &userId, const QString &localPath);
 
 private:
+    void fetch(const QString &id, const QString &path, const QString &groupKey);
     QString cachePath(const QString &userId) const;
 
     HttpClient *m_http;

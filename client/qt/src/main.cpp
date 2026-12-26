@@ -132,10 +132,13 @@ int main(int argc, char *argv[])
                          mainWindow.setConversations(items);
                          social.syncGroupAvatars(items);
                          for (const ConversationSummary &item : items) {
-                             if (parseDecimalId(item.peerId))
+                             if (item.type == 2)
+                                 avatars.requestGroup(item.id, item.groupAvatarKey);
+                             else if (parseDecimalId(item.peerId))
                                  avatars.requestProfile(item.peerId, item.peerAvatarKey);
                          }
                      });
+    QObject::connect(&avatars, &AvatarManager::groupReady, &conversations, &ConversationModel::updateGroupAvatar);
     QObject::connect(&avatars, &AvatarManager::ready, &mainWindow,
                      [&](const QString &userId, const QString &path) {
                          if (userId == session.tokens().user.id) {
@@ -424,6 +427,9 @@ int main(int argc, char *argv[])
                          avatars.requestProfile(conversation.peerId, conversation.peerAvatarKey);
                      });
     QObject::connect(&social, &SocialController::groupCreated, &mainWindow, &MainWindow::showCreatedGroup);
+    QObject::connect(&social, &SocialController::groupCreated, &avatars, [&](const ConversationSummary &group) {
+        avatars.requestGroup(group.id, group.groupAvatarKey);
+    });
     QObject::connect(&social, &SocialController::operationSucceeded, &sync, [&](const QString &) {
         sync.syncPeriodically();
     });

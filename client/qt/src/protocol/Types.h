@@ -41,6 +41,7 @@ struct ConversationSummary {
     QDateTime lastMessageAt;
     QString avatarPath;
     QString peerAvatarKey;
+    QString groupAvatarKey;
 };
 
 enum class MessageState {

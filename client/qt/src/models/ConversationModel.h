@@ -36,6 +36,7 @@ public:
     void markRead(const QString &conversationId, const QString &throughSeq);
     int rowOf(const QString &conversationId) const;
     int typeOf(const QString &conversationId) const;
+    void updateGroupAvatar(const QString &id, const QString &key, const QString &path);
     void setGroupAvatarMembers(const QString &id, const QStringList &members);
     void updateUserAvatar(const QString &userId, const QString &avatarPath);
 

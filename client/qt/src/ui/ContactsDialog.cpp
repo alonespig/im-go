@@ -24,7 +24,7 @@ QString displayName(const UserProfile &user)
 {
     if (!user.nickname.isEmpty())
         return user.nickname;
-    return user.username.isEmpty() ? user.id : user.username;
+    return user.username.isEmpty() ? QStringLiteral("未知用户") : user.username;
 }
 
 QLabel *label(const QString &text, const QString &style)

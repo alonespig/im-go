@@ -108,6 +108,7 @@ void SyncManager::requestDiscovery(const QString &reason)
                 summary.id = object.value(QStringLiteral("id")).toString();
                 summary.type = object.value(QStringLiteral("type")).toInt(1);
                 summary.name = object.value(QStringLiteral("name")).toString();
+                summary.groupAvatarKey = object.value(QStringLiteral("avatar_key")).toString();
                 const QJsonObject peer = object.value(QStringLiteral("peer")).toObject();
                 summary.peerId = peer.value(QStringLiteral("id")).toString();
                 summary.peerAvatarKey = peer.value(QStringLiteral("avatar_key")).toString();

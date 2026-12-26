@@ -26,6 +26,7 @@ ConversationSummary parseConversation(const QJsonObject &object)
     summary.id = object.value(QStringLiteral("id")).toString();
     summary.type = object.value(QStringLiteral("type")).toInt(1);
     summary.name = object.value(QStringLiteral("name")).toString();
+    summary.groupAvatarKey = object.value(QStringLiteral("avatar_key")).toString();
     const QJsonObject peer = object.value(QStringLiteral("peer")).toObject();
     summary.peerId = peer.value(QStringLiteral("id")).toString();
     summary.peerAvatarKey = peer.value(QStringLiteral("avatar_key")).toString();
@@ -266,12 +267,14 @@ void SocialController::startDirectConversation(const QString &peerId)
         });
 }
 
-void SocialController::createGroup(const QString &name, const QStringList &memberIds)
+void SocialController::createGroup(const QString &name, const QStringList &memberIds, const QByteArray &avatar)
 {
     const auto account = m_accountGeneration;
-    m_http->postJson(QStringLiteral("/api/v1/conversations/group"),
-        QJsonObject{{QStringLiteral("name"), name},
-                    {QStringLiteral("member_ids"), QJsonArray::fromStringList(memberIds)}},
+    QJsonObject body{{QStringLiteral("name"), name},
+                     {QStringLiteral("member_ids"), QJsonArray::fromStringList(memberIds)}};
+    if (!avatar.isEmpty())
+        body.insert(QStringLiteral("avatar"), QString::fromLatin1(avatar.toBase64()));
+    m_http->postJson(QStringLiteral("/api/v1/conversations/group"), body,
         [this, account](const QJsonObject &data) {
             if (account == m_accountGeneration)
                 emit groupCreated(parseConversation(data));
@@ -289,7 +292,7 @@ void SocialController::syncGroupAvatars(const QVector<ConversationSummary> &item
     QHash<QString, qint64> checked;
     m_avatarQueue.clear();
     for (const auto &item : items) {
-        if (item.type != 2 || item.id.isEmpty())
+        if (item.type != 2 || item.id.isEmpty() || !item.groupAvatarKey.isEmpty())
             continue;
         const auto last = m_groupChecked.value(item.id);
         checked.insert(item.id, last);

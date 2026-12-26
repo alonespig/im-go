@@ -27,6 +27,8 @@ signals:
     void conversationChanged(const QString &conversationId);
 
 private:
+    void setupGroupDetails();
+    Q_INVOKABLE void loadGroupAvatar(const QString &path);
     QWidget *createPicker();
     QWidget *createManagement();
     void openPicker();
@@ -43,7 +45,12 @@ private:
     SessionManager *m_session;
     QStackedWidget *m_pages;
     QLabel *m_error;
+    QDialog *m_details;
     QLineEdit *m_groupName;
+    QLabel *m_avatarPreview;
+    QLabel *m_avatarHint;
+    QPushButton *m_clearAvatar;
+    QByteArray m_groupAvatar;
     QLineEdit *m_filter;
     QListWidget *m_friends;
     QListWidget *m_selected;

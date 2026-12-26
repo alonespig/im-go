@@ -15,7 +15,7 @@ QString conversationTitle(const ConversationSummary &item)
     if (!item.peerName.trimmed().isEmpty())
         return item.peerName.trimmed();
     if (!item.peerId.isEmpty())
-        return QStringLiteral("用户 %1").arg(item.peerId.right(6));
+        return QStringLiteral("未知用户");
     return QStringLiteral("未命名会话");
 }
 
@@ -46,7 +46,7 @@ ConversationSummary mergedSummary(const ConversationSummary &existing,
         result.peerName = existing.peerName;
     if (result.peerId.isEmpty())
         result.peerId = existing.peerId;
-    if (result.avatarPath.isEmpty())
+    if (result.avatarPath.isEmpty() && result.groupAvatarKey == existing.groupAvatarKey)
         result.avatarPath = existing.avatarPath;
     return result;
 }
@@ -86,6 +86,8 @@ QVariant ConversationModel::data(const QModelIndex &index, int role) const
     case PeerIdRole:
         return item.peerId;
     case GroupAvatarPathsRole: {
+        if (!item.groupAvatarKey.isEmpty())
+            return item.avatarPath.isEmpty() ? QStringList{} : QStringList{item.avatarPath};
         QStringList paths;
         const auto members = m_groupMembers.value(item.id);
         for (const auto &id : members) {
@@ -228,10 +230,23 @@ int ConversationModel::typeOf(const QString &conversationId) const
     return row >= 0 ? m_conversations.at(row).type : 0;
 }
 
+void ConversationModel::updateGroupAvatar(const QString &id, const QString &key, const QString &path)
+{
+    const int row = rowOf(id);
+    if (row < 0)
+        return;
+    auto &item = m_conversations[row];
+    if (item.type != 2 || item.groupAvatarKey != key || item.avatarPath == path)
+        return;
+    item.avatarPath = path;
+    emit dataChanged(index(row), index(row), {GroupAvatarPathsRole});
+}
+
 void ConversationModel::setGroupAvatarMembers(const QString &id, const QStringList &members)
 {
     const int row = rowOf(id);
-    if (row < 0 || m_conversations.at(row).type != 2 || m_groupMembers.value(id) == members)
+    if (row < 0 || m_conversations.at(row).type != 2 || !m_conversations.at(row).groupAvatarKey.isEmpty()
+        || m_groupMembers.value(id) == members)
         return;
     m_groupMembers.insert(id, members);
     emit dataChanged(index(row), index(row), {GroupAvatarPathsRole});

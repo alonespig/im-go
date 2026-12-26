@@ -3,6 +3,8 @@
 #include "controllers/SocialController.h"
 #include "managers/SessionManager.h"
 #include "ui/Avatar.h"
+#include "ui/AvatarInput.h"
+#include <QFileDialog>
 #include "ui/Theme.h"
 
 #include <QBoxLayout>
@@ -160,6 +162,7 @@ GroupDialog::GroupDialog(SocialController *social, SessionManager *session, QWid
     m_pages = new QStackedWidget;
     m_pages->addWidget(createPicker());
     m_pages->addWidget(createManagement());
+    setupGroupDetails();
     layout->addWidget(m_pages, 1);
     m_error = new QLabel;
     m_error->setObjectName(QStringLiteral("formMessage"));
@@ -169,8 +172,17 @@ GroupDialog::GroupDialog(SocialController *social, SessionManager *session, QWid
     m_error->setMargin(10);
     m_error->hide();
     layout->addWidget(m_error);
-    for (auto *button : findChildren<QPushButton *>())
+    for (auto *button : m_pages->findChildren<QPushButton *>())
         button->setAutoDefault(false);
+    connect(this, &QDialog::finished, m_details, &QDialog::reject);
+    connect(social, &SocialController::contactsReset, this, [this]() {
+        reject();
+        m_groupName->clear();
+        loadGroupAvatar({});
+        m_friends->clear();
+        m_selected->clear();
+        m_members->clear();
+    });
 
     connect(social, &SocialController::friendsLoaded, this, &GroupDialog::updateFriends);
     connect(social, &SocialController::groupMembersLoaded, this, &GroupDialog::updateMembers);
@@ -229,11 +241,6 @@ QWidget *GroupDialog::createPicker()
     m_count = new QLabel;
     m_count->setObjectName(QStringLiteral("dialogSectionTitle"));
     target->addWidget(m_count);
-    m_groupName = new QLineEdit;
-    m_groupName->setObjectName(QStringLiteral("groupName"));
-    m_groupName->setPlaceholderText(QStringLiteral("输入群名称"));
-    m_groupName->setMaxLength(64);
-    target->addWidget(m_groupName);
     m_selected = personList(ListKind::Selected, QStringLiteral("selectedFriends"));
     m_selected->setAccessibleName(QStringLiteral("已选好友，点击移除"));
     target->addWidget(m_selected, 1);
@@ -256,7 +263,6 @@ QWidget *GroupDialog::createPicker()
             showManagement();
     });
     connect(m_filter, &QLineEdit::textChanged, this, &GroupDialog::filterFriends);
-    connect(m_groupName, &QLineEdit::textChanged, this, &GroupDialog::updateSelection);
     for (auto *list : {m_friends, m_selected}) {
         connect(list, &QListWidget::itemClicked, this, &GroupDialog::toggleFriend);
         auto *shortcut = new QShortcut(QKeySequence(Qt::Key_Space), list);
@@ -264,17 +270,115 @@ QWidget *GroupDialog::createPicker()
         connect(shortcut, &QShortcut::activated, this, [this, list]() { toggleFriend(list->currentItem()); });
     }
     connect(m_submit, &QPushButton::clicked, this, [this]() {
+        if (m_conversation.isEmpty()) {
+            m_details->open();
+            m_groupName->setFocus();
+            return;
+        }
         QStringList ids;
         for (int i = 0; i < m_selected->count(); ++i)
             ids.append(m_selected->item(i)->data(UserId).toString());
         m_submitting = true;
         updateSelection();
-        if (m_conversation.isEmpty())
-            m_social->createGroup(m_groupName->text().trimmed(), ids);
-        else
-            m_social->inviteGroupMembers(m_conversation, ids);
+        m_social->inviteGroupMembers(m_conversation, ids);
     });
     return page;
+}
+
+void GroupDialog::setupGroupDetails()
+{
+    m_details = new QDialog(this);
+    m_details->setObjectName("groupDetails");
+    m_details->setWindowTitle(QStringLiteral("创建群聊"));
+    m_details->setMinimumWidth(400);
+    auto *layout = new QVBoxLayout(m_details);
+    layout->setContentsMargins(24, 22, 24, 20);
+    layout->setSpacing(14);
+    auto *title = new QLabel(QStringLiteral("群头像"));
+    title->setObjectName("dialogSectionTitle");
+    layout->addWidget(title);
+    auto *row = new QHBoxLayout;
+    row->setSpacing(14);
+    m_avatarPreview = new QLabel;
+    m_avatarPreview->setFixedSize(76, 76);
+    row->addWidget(m_avatarPreview);
+    auto *choose = new QPushButton(Theme::icon("image_20_regular"), QStringLiteral("选择图片"));
+    choose->setAutoDefault(false);
+    row->addWidget(choose);
+    m_clearAvatar = new QPushButton(QStringLiteral("移除"));
+    m_clearAvatar->setObjectName("linkButton");
+    m_clearAvatar->setAutoDefault(false);
+    row->addWidget(m_clearAvatar);
+    row->addStretch();
+    layout->addLayout(row);
+    m_avatarHint = new QLabel;
+    m_avatarHint->setObjectName("mutedText");
+    m_avatarHint->setWordWrap(true);
+    layout->addWidget(m_avatarHint);
+    auto *nameTitle = new QLabel(QStringLiteral("群名称"));
+    nameTitle->setObjectName("dialogSectionTitle");
+    layout->addWidget(nameTitle);
+    m_groupName = new QLineEdit;
+    m_groupName->setObjectName("groupName");
+    m_groupName->setPlaceholderText(QStringLiteral("输入群名称"));
+    m_groupName->setMaxLength(64);
+    layout->addWidget(m_groupName);
+    auto *actions = new QHBoxLayout;
+    auto *back = new QPushButton(QStringLiteral("返回选人"));
+    back->setAutoDefault(false);
+    auto *confirm = new QPushButton(QStringLiteral("确认创建"));
+    confirm->setObjectName("primaryButton");
+    confirm->setEnabled(false);
+    confirm->setDefault(true);
+    actions->addStretch();
+    actions->addWidget(back);
+    actions->addWidget(confirm);
+    layout->addSpacing(4);
+    layout->addLayout(actions);
+    connect(back, &QPushButton::clicked, m_details, &QDialog::reject);
+    connect(choose, &QPushButton::clicked, this, [this]() {
+        const auto path = QFileDialog::getOpenFileName(m_details, QStringLiteral("选择群头像"), {},
+            QStringLiteral("图片 (*.png *.jpg *.jpeg *.gif *.webp)"));
+        if (!path.isEmpty())
+            loadGroupAvatar(path);
+    });
+    connect(m_clearAvatar, &QPushButton::clicked, this, [this]() { loadGroupAvatar({}); });
+    connect(m_groupName, &QLineEdit::textChanged, confirm, [confirm](const QString &name) {
+        confirm->setEnabled(!name.trimmed().isEmpty());
+    });
+    connect(confirm, &QPushButton::clicked, m_details, &QDialog::accept);
+    connect(m_details, &QDialog::accepted, this, [this]() {
+        QStringList ids;
+        for (int i = 0; i < m_selected->count(); ++i)
+            ids.append(m_selected->item(i)->data(UserId).toString());
+        if (m_submitting || ids.isEmpty() || m_groupName->text().trimmed().isEmpty())
+            return;
+        m_submitting = true;
+        updateSelection();
+        m_social->createGroup(m_groupName->text().trimmed(), ids, m_groupAvatar);
+    });
+}
+
+void GroupDialog::loadGroupAvatar(const QString &path)
+{
+    if (path.isEmpty()) {
+        m_groupAvatar.clear();
+        m_avatarPreview->clear();
+        m_avatarPreview->hide();
+        m_clearAvatar->hide();
+        m_avatarHint->setText(QStringLiteral("不选图片时，使用群成员头像拼图。"));
+        return;
+    }
+    QPixmap preview;
+    const auto error = Avatar::readInput(path, 76, m_groupAvatar, preview);
+    if (!error.isEmpty()) {
+        m_avatarHint->setText(error);
+        return;
+    }
+    m_avatarPreview->setPixmap(preview);
+    m_avatarPreview->show();
+    m_clearAvatar->show();
+    m_avatarHint->setText(QStringLiteral("群成员将看到这张头像。"));
 }
 
 QWidget *GroupDialog::createManagement()
@@ -358,7 +462,7 @@ void GroupDialog::openPicker()
     m_submitting = false;
     m_friends->clear();
     m_selected->clear();
-    m_groupName->setVisible(creating);
+    loadGroupAvatar({});
     m_groupName->clear();
     m_filter->clear();
     m_filter->setFocus();
@@ -468,7 +572,7 @@ void GroupDialog::updateSelection()
     m_selectionHint->setVisible(count == 0);
     m_submit->setText(m_submitting ? QStringLiteral("正在提交…")
                                   : creating ? QStringLiteral("创建群聊") : QStringLiteral("确认邀请"));
-    m_submit->setEnabled(!m_submitting && count && (!creating || !m_groupName->text().trimmed().isEmpty()));
+    m_submit->setEnabled(!m_submitting && count > 0);
 }
 
 void GroupDialog::updateMembers(const QString &id, const QVector<GroupMemberItem> &members)
