@@ -1,7 +1,7 @@
 #include "ui/LoginWindow.h"
-#include "ui/Theme.h"
-
 #include "ui/AvatarInput.h"
+
+#include <QApplication>
 #include <QFileDialog>
 #include <QImageReader>
 #include <QLabel>
@@ -15,7 +15,7 @@ LoginWindow::LoginWindow(QWidget *parent)
     : QWidget(parent)
 {
     setObjectName(QStringLiteral("authRoot"));
-    setWindowTitle(QStringLiteral("GoIM 登录"));
+    setWindowTitle(QStringLiteral("IM-Go 登录"));
     setMinimumSize(380, 370);
     resize(420, 390);
 
@@ -26,9 +26,9 @@ LoginWindow::LoginWindow(QWidget *parent)
     auto *heading = new QHBoxLayout;
     heading->setSpacing(10);
     auto *mark = new QLabel(this);
-    mark->setPixmap(Theme::glyph(QStringLiteral("chat_multiple_24_regular"), Theme::accent, 30));
+    mark->setPixmap(QApplication::windowIcon().pixmap(32));
     heading->addWidget(mark);
-    m_title = new QLabel(QStringLiteral("登录 GoIM"), this);
+    m_title = new QLabel(QStringLiteral("登录 IM-Go"), this);
     m_title->setObjectName(QStringLiteral("authTitle"));
     heading->addWidget(m_title, 1);
     outer->addLayout(heading);
@@ -235,8 +235,8 @@ void LoginWindow::switchPage(int index)
         m_registerPassword->clear();
         m_registerConfirm->clear();
     }
-    setWindowTitle(index == 0 ? QStringLiteral("GoIM 登录") : QStringLiteral("GoIM 注册"));
-    m_title->setText(index == 0 ? QStringLiteral("登录 GoIM") : QStringLiteral("注册"));
+    setWindowTitle(index == 0 ? QStringLiteral("IM-Go 登录") : QStringLiteral("IM-Go 注册"));
+    m_title->setText(index == 0 ? QStringLiteral("登录 IM-Go") : QStringLiteral("注册"));
     m_pages->currentWidget()->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Ignored);
     m_pages->setCurrentIndex(index);
     m_pages->currentWidget()->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);

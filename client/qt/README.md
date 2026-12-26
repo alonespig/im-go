@@ -1,4 +1,4 @@
-# GoIM Qt 桌面客户端
+# IM-Go Qt 桌面客户端
 
 本目录是独立 CMake 工程，使用 Qt 6.8+、C++17、Widgets、Svg、Network、WebSockets、SQL（SQLite）、Concurrent 与 Qt Test。它与 `server/` 的 Go 模块和构建流程完全独立。
 
@@ -38,7 +38,7 @@
 
 ## 构建
 
-在当前 Windows 环境中，从仓库根目录执行 `./scripts/build-client.ps1` 可完成编译、部署运行库与测试。默认启动文件为 `client/qt/build-qt6/goim_client.exe`。下方为自选构建目录的 CMake 示例。
+在当前 Windows 环境中，从仓库根目录执行 `./scripts/build-client.ps1` 可完成编译、部署运行库与测试。默认启动文件为 `client/qt/build-qt6/IM-Go.exe`。下方为自选构建目录的 CMake 示例。
 
 ```powershell
 cmake -S client/qt -B client/qt/build -G "MinGW Makefiles" `
@@ -52,7 +52,7 @@ ctest --test-dir client/qt/build --output-on-failure
 运行：
 
 ```powershell
-.\client\qt\build\goim_client.exe --server http://127.0.0.1:8080
+.\client\qt\build\IM-Go.exe --server http://127.0.0.1:8080
 ```
 
 ## 当前验证结果

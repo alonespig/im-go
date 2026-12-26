@@ -40,7 +40,7 @@ MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages,
     , m_conversations(conversations)
     , m_messages(messages)
 {
-    setWindowTitle(QStringLiteral("GoIM"));
+    setWindowTitle(QStringLiteral("IM-Go"));
     setMinimumSize(900, 600);
     resize(1100, 740);
     m_conversationFilter = new ConversationFilterModel(this);
@@ -374,7 +374,7 @@ QWidget *MainWindow::createChatPane()
     m_chatAvatar->setFixedSize(36, 36);
     m_chatAvatar->hide();
     headerLayout->addWidget(m_chatAvatar);
-    m_chatTitle = new QLabel(QStringLiteral("GoIM"), header);
+    m_chatTitle = new QLabel(QStringLiteral("IM-Go"), header);
     m_chatTitle->setTextFormat(Qt::PlainText);
     m_chatTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_chatTitle->setObjectName(QStringLiteral("chatTitle"));
@@ -685,7 +685,7 @@ void MainWindow::setCurrentUser(const UserProfile &user)
     setCurrentUserAvatar(user.avatarPath);
     if (m_messageDelegate)
         m_messageDelegate->setCurrentUserId(user.id);
-    setWindowTitle(QStringLiteral("GoIM — %1").arg(displayName));
+    setWindowTitle(QStringLiteral("IM-Go — %1").arg(displayName));
 }
 
 void MainWindow::setCurrentUserAvatar(const QString &localPath)
@@ -813,7 +813,7 @@ void MainWindow::resetForAccountChange()
     m_composer->setPlaceholderText(QStringLiteral("选择会话后输入消息"));
     m_attachButton->setEnabled(false);
     m_groupMembersButton->hide();
-    m_chatTitle->setText(QStringLiteral("GoIM"));
+    m_chatTitle->setText(QStringLiteral("IM-Go"));
     setSyncStatus(QStringLiteral("未同步"));
     setActionStatus({});
     showConversationWorkspace();

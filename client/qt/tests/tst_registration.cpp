@@ -19,12 +19,17 @@ private slots:
     {
         Theme::apply();
         LoginWindow window;
+        QCOMPARE(QGuiApplication::applicationDisplayName(), QStringLiteral("IM-Go"));
+        QCOMPARE(window.windowTitle(), QStringLiteral("IM-Go 登录"));
+        for (int size : {16, 32, 64, 256})
+            QVERIFY(!window.windowIcon().pixmap(size).isNull());
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         const QString loginPreview = qEnvironmentVariable("GOIM_LOGIN_PREVIEW_PATH");
         if (!loginPreview.isEmpty())
             QVERIFY(window.grab().save(loginPreview));
         window.findChild<QStackedWidget *>()->currentWidget()->findChild<QPushButton *>("linkButton")->click();
+        QCOMPARE(window.windowTitle(), QStringLiteral("IM-Go 注册"));
         auto *page = window.findChild<QStackedWidget *>()->currentWidget();
         auto *choose = page->findChild<QPushButton *>("chooseAvatar");
         QVERIFY(choose && choose->isVisible());

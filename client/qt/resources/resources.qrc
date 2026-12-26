@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/theme">
         <file>theme.qss</file>
+        <file>im-go.svg</file>
     </qresource>
     <qresource prefix="/icons">
         <file alias="chat_24_regular.svg">fluent/chat_24_regular.svg</file>

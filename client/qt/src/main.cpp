@@ -37,23 +37,24 @@
 int main(int argc, char *argv[])
 {
     QApplication application(argc, argv);
+    // 保留原有内部标识，让 QSettings、SQLite 与头像缓存继续使用已有目录。
     application.setApplicationName(QStringLiteral("GoIM"));
     application.setOrganizationName(QStringLiteral("GoIM"));
 
     Theme::apply();
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("GoIM Qt 桌面客户端"));
+    parser.setApplicationDescription(QStringLiteral("IM-Go Qt 桌面客户端"));
     parser.addHelpOption();
     QCommandLineOption serverOption(QStringList{QStringLiteral("s"), QStringLiteral("server")},
-                                    QStringLiteral("GoIM 服务端地址"), QStringLiteral("url"),
+                                    QStringLiteral("IM-Go 服务端地址"), QStringLiteral("url"),
                                     QStringLiteral("http://127.0.0.1:8080"));
     parser.addOption(serverOption);
     parser.process(application);
 
     const QUrl baseUrl(parser.value(serverOption));
     if (!baseUrl.isValid() || baseUrl.scheme().isEmpty()) {
-        QMessageBox::critical(nullptr, QStringLiteral("GoIM"), QStringLiteral("服务端地址无效"));
+        QMessageBox::critical(nullptr, application.applicationDisplayName(), QStringLiteral("服务端地址无效"));
         return 2;
     }
 

@@ -896,3 +896,10 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 先勾选好友，再弹出群名称和可选群头像窗口。返回不丢已选好友。注册和建群复用图片校验与预览，上传预览时读取的同一份图片。群聊资料、会话列表和聊天标题共用按账号、群和版本隔离的头像缓存，未设置时保留成员拼图。
 - `cmake --build client/qt/build-contacts -j 4` 成功。首次测试发现旧断言检查了输入框自身的隐藏标记，改为验证整个弹窗及输入框在邀请时均不可见。运行 `goim_client_window_tests.exe` 8/8 和 `ctest --test-dir client/qt/build-contacts --output-on-failure` 7/7 通过，检查选人、群资料弹窗、角标、设置等 Qt 原生预览。
 - 本地 HTTP 测试验证创建请求内容、头像获取和缓存、重新同步、旧版本响应忽略及好友申请定时刷新。未向真实服务建群。现有 8080 进程早于新版本，未中断，使用自定义群头像前需要重启到新服务端。
+
+### 2026-12-27 · IM-Go 客户端名称与任务栏图标
+
+- Windows 可执行文件改名为 `IM-Go.exe`，嵌入 16–256 px 共十档图标和版本信息。Qt 窗口、登录注册页及命令行提示使用 IM-Go。保留旧版应用与组织内部标识、设备 ID 和缓存路径，兼容既有设置和本地数据库。
+- 修正 MinGW 工具路径含空格时的资源编译问题。部署脚本识别新程序名，相同内容的运行库不重复覆盖，避免旧客户端占用文件导致部署失败。
+- `cmake --build client/qt/build-contacts -j 4` 和 `& .\scripts\build-client.ps1 -BuildDir client\qt\build-contacts` 成功，CTest 7/7 通过。检查了登录注册窗口截图、窗口图标和标题，使用 `objdump -x`、文件版本属性与 `System.Drawing.Icon.ExtractAssociatedIcon` 核对十档图标、程序名称及 Windows 提取的图像。
+- 未关闭原有客户端，未改动已固定的任务栏快捷方式。通过新文件启动新版，旧快捷方式如有需要可重新固定。

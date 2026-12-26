@@ -439,7 +439,10 @@ private slots:
         });
         connect(&social, &SocialController::directConversationReady, &window, &MainWindow::openDirectConversation);
         tokens.user.avatarPath = m_photos.value("1");
+        QCOMPARE(window.windowTitle(), QStringLiteral("IM-Go"));
+        QVERIFY(!window.windowIcon().isNull());
         window.setCurrentUser(tokens.user);
+        QVERIFY(window.windowTitle().startsWith(QStringLiteral("IM-Go — ")));
         window.setConnectionStatus(QStringLiteral("在线"));
         window.resize(1060, 680);
         window.show();

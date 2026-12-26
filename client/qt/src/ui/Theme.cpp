@@ -10,6 +10,8 @@
 
 void Theme::apply()
 {
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("IM-Go"));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/theme/im-go.svg")));
     QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
     QPalette palette = QApplication::palette();
     palette.setColor(QPalette::Window, canvas);

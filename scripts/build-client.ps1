@@ -20,7 +20,8 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     $deployTool = Join-Path $qtRoot "bin\windeployqt6.exe"
-    $executables = Get-ChildItem -LiteralPath $buildPath -Filter "goim_client*.exe"
+    $executables = Get-ChildItem -LiteralPath $buildPath -Filter "*.exe" |
+        Where-Object { $_.Name -eq "IM-Go.exe" -or $_.Name -like "goim_client*_tests.exe" }
     foreach ($executable in $executables) {
         & $deployTool --no-translations --no-system-d3d-compiler --no-opengl-sw $executable.FullName
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -48,6 +49,12 @@ try {
     foreach ($library in $runtimeLibraries) {
         $source = Join-Path $qtRoot "bin\$library"
         if (Test-Path -LiteralPath $source) {
+            # 旧客户端仍在运行时，同版本的运行库可能正在使用，无需重复覆盖。
+            $destination = Join-Path $buildPath $library
+            if ((Test-Path -LiteralPath $destination) -and
+                ((Get-FileHash -LiteralPath $source).Hash -eq (Get-FileHash -LiteralPath $destination).Hash)) {
+                continue
+            }
             Copy-Item -LiteralPath $source -Destination $buildPath -Force
         }
     }

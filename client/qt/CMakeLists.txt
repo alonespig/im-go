@@ -85,13 +85,17 @@ target_link_libraries(goim_client PRIVATE
     Qt6::Concurrent
 )
 if (WIN32)
+    configure_file(resources/im-go.rc.in im-go.rc @ONLY)
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/im-go.rc" PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/im-go.ico")
+    if (MINGW AND CMAKE_RC_COMPILER MATCHES " " AND CMAKE_RC_COMPILER MATCHES "windres")
+        # windres 自动拼接的预处理器路径遇到空格会被截断，改从工具链 PATH 查找。
+        set_property(SOURCE "${CMAKE_CURRENT_BINARY_DIR}/im-go.rc" APPEND PROPERTY
+            COMPILE_OPTIONS --preprocessor=cpp --preprocessor-arg=-DRC_INVOKED)
+    endif()
+    target_sources(goim_client PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/im-go.rc")
     target_link_libraries(goim_client PRIVATE winmm)
-endif()
-
-if (WIN32)
-    set_target_properties(goim_client PROPERTIES
-        WIN32_EXECUTABLE TRUE
-    )
+    set_target_properties(goim_client PROPERTIES WIN32_EXECUTABLE TRUE OUTPUT_NAME "IM-Go")
 endif()
 
 if (TARGET Qt6::Test)
