@@ -748,3 +748,11 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 实测：`go test -count=1 ./internal/api/handler ./internal/service ./internal/im ./internal/api/middleware`、`go test -count=1 ./...`、`go vet ./...`、`go build -o <临时目录>/goim-p0-review.exe .` 均成功；使用现有 G: MSYS2 映射运行 `go test -race -count=1 ./internal/api/handler ./internal/im ./internal/service` 三包均通过；`git diff --check` 通过。
 - 外部 MySQL/Kafka/Redis/MinIO 集成测试未启用，本次新增路由测试使用隔离 miniredis；后续 P0-02 修复群聊摘要可见边界，P0-03 加固节点租约。
 - 首次暂存因 `.git` 写权限不足失败。后续针对同一工作区重新运行 `go test -count=1 ./...`、`go vet ./...` 与 `git diff --check`，均通过。
+
+## Qt 桌面端四屏结构稿
+
+- [四屏交互稿](design/qt-workflows-draft.html) 和 [总览图](design/qt-workflows-draft.png) 覆盖登录与注册、会话聊天、联系人与好友申请、群聊与成员管理。总览可切换到单屏，所有账号、消息和附件均为示例。
+- 聊天采用工具栏、会话列表和消息区三栏布局。未读数放在会话列表，附件和失败重试保留在相关消息旁。联系人在同一工作区处理好友与申请，群成员使用保留聊天上下文的右侧面板。
+- 使用本机 Chrome 无界面模式渲染 1600×1080 总览并查看四屏，检查输入框、会话标题、消息操作和成员列表的排布。
+- 内嵌脚本通过 `node --check`。Chrome `--headless --dump-dom --window-size=800,730` 对原型副本执行断言，通过四屏窄屏排列、登录与注册切换、会话筛选、回车发送、失败重试、联系人发起单聊、好友申请数量与群成员权限入口检查。
+- 本阶段评审布局与交互。配色、头像、图标和细节样式待下一轮深化，Qt Widgets 与后端实现未修改。
