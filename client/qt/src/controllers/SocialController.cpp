@@ -55,6 +55,9 @@ SocialController::SocialController(HttpClient *http, SessionManager *session, QO
             refreshPendingCount();
         } else {
             m_pendingTimer.stop();
+            m_avatarQueue.clear();
+            m_groupChecked.clear();
+            m_loadingAvatar.clear();
             ++m_pendingGeneration;
             m_checkingPending = false;
             setPendingCount(0);
@@ -270,13 +273,54 @@ void SocialController::createGroup(const QString &name, const QStringList &membe
         [this](int, const QString &message) { emit operationFailed(message); });
 }
 
+void SocialController::syncGroupAvatars(const QVector<ConversationSummary> &items)
+{
+    // 同步可能频繁触发，复用五分钟内的成员信息，后台一次只查一个群。
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QHash<QString, qint64> checked;
+    m_avatarQueue.clear();
+    for (const auto &item : items) {
+        if (item.type != 2 || item.id.isEmpty())
+            continue;
+        const auto last = m_groupChecked.value(item.id);
+        checked.insert(item.id, last);
+        if (item.id != m_loadingAvatar && now - last >= 300000)
+            m_avatarQueue.enqueue(item.id);
+    }
+    m_groupChecked.swap(checked);
+    fetchNextAvatar();
+}
+
+void SocialController::fetchNextAvatar()
+{
+    if (!m_loadingAvatar.isEmpty() || m_avatarQueue.isEmpty())
+        return;
+    m_loadingAvatar = m_avatarQueue.dequeue();
+    fetchMembers(m_loadingAvatar, true);
+}
+
 void SocialController::loadGroupMembers(const QString &conversationId)
 {
+    fetchMembers(conversationId, false);
+}
+
+void SocialController::fetchMembers(const QString &conversationId, bool avatarOnly)
+{
+    const auto account = m_accountGeneration;
+    const auto previous = m_groupChecked.value(conversationId);
     m_http->getJsonValue(QStringLiteral("/api/v1/conversations/%1/members").arg(conversationId),
-        [this, conversationId, account = m_session->tokens().user.id](const QJsonValue &value) {
-            if (account != m_session->tokens().user.id)
+        [this, conversationId, account, previous, avatarOnly](const QJsonValue &value) {
+            if (account != m_accountGeneration)
                 return;
+            if (avatarOnly) {
+                m_loadingAvatar.clear();
+                if (!m_groupChecked.contains(conversationId) || m_groupChecked.value(conversationId) != previous) {
+                    fetchNextAvatar();
+                    return;
+                }
+            }
             QVector<GroupMemberItem> members;
+            QVector<GroupMemberItem> photos;
             for (const QJsonValue &entry : value.toArray()) {
                 const QJsonObject object = entry.toObject();
                 GroupMemberItem member;
@@ -286,11 +330,29 @@ void SocialController::loadGroupMembers(const QString &conversationId)
                 member.avatarKey = object.value(QStringLiteral("avatar_key")).toString();
                 member.role = object.value(QStringLiteral("role")).toInt();
                 member.joinedSeq = object.value(QStringLiteral("joined_seq")).toString();
-                members.append(member);
+                if (!avatarOnly)
+                    members.append(member);
+                if (!member.avatarKey.isEmpty() && photos.size() < 4)
+                    photos.append(member);
+                if (avatarOnly && photos.size() == 4)
+                    break;
             }
-            emit groupMembersLoaded(conversationId, members);
+            m_groupChecked.insert(conversationId, QDateTime::currentMSecsSinceEpoch());
+            m_avatarQueue.removeAll(conversationId);
+            emit groupAvatarMembersLoaded(conversationId, photos);
+            if (avatarOnly)
+                fetchNextAvatar();
+            else
+                emit groupMembersLoaded(conversationId, members);
         },
-        [this, conversationId](int, const QString &message) {
+        [this, conversationId, account, avatarOnly](int, const QString &message) {
+            if (account != m_accountGeneration)
+                return;
+            if (avatarOnly) {
+                m_loadingAvatar.clear();
+                fetchNextAvatar();
+                return;
+            }
             emit groupMembersFailed(conversationId);
             emit operationFailed(message);
         });

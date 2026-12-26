@@ -130,6 +130,7 @@ int main(int argc, char *argv[])
     QObject::connect(&sync, &SyncManager::conversationsUpdated, &mainWindow,
                      [&](const QVector<ConversationSummary> &items) {
                          mainWindow.setConversations(items);
+                         social.syncGroupAvatars(items);
                          for (const ConversationSummary &item : items) {
                              if (parseDecimalId(item.peerId))
                                  avatars.requestProfile(item.peerId, item.peerAvatarKey);
@@ -352,6 +353,15 @@ int main(int argc, char *argv[])
         groupDialog.activateWindow();
     });
     QObject::connect(&mainWindow, &MainWindow::memberListRequested, &social, &SocialController::loadGroupMembers);
+    QObject::connect(&social, &SocialController::groupAvatarMembersLoaded, &conversations,
+                     [&](const QString &groupId, const QVector<GroupMemberItem> &members) {
+                         QStringList ids;
+                         for (const auto &member : members) {
+                             ids.append(member.userId);
+                             avatars.requestProfile(member.userId, member.avatarKey);
+                         }
+                         conversations.setGroupAvatarMembers(groupId, ids);
+                     });
     QObject::connect(&social, &SocialController::groupMembersLoaded, &mainWindow, &MainWindow::setGroupMembers);
     QObject::connect(&social, &SocialController::groupMembersLoaded, &avatars,
                      [&](const QString &, const QVector<GroupMemberItem> &members) {

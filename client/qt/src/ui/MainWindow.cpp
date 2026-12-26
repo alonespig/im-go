@@ -69,7 +69,7 @@ MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages,
     connect(m_conversations, &QAbstractItemModel::modelReset, this, &MainWindow::updateEmptyState);
     connect(m_conversations, &QAbstractItemModel::dataChanged, this,
             [this](const QModelIndex &first, const QModelIndex &, const QList<int> &roles) {
-        if (roles.contains(ConversationModel::AvatarPathRole)
+        if ((roles.contains(ConversationModel::AvatarPathRole) || roles.contains(ConversationModel::GroupAvatarPathsRole))
             && first.data(ConversationModel::ConversationIdRole).toString() == m_selectedConversationId)
             updateChatHeader();
     });
@@ -318,6 +318,7 @@ QWidget *MainWindow::createChatPane()
     headerLayout->setContentsMargins(24, 0, 24, 0);
     headerLayout->setSpacing(11);
     m_chatAvatar = new QLabel(header);
+    m_chatAvatar->setObjectName("chatAvatar");
     m_chatAvatar->setFixedSize(36, 36);
     m_chatAvatar->hide();
     headerLayout->addWidget(m_chatAvatar);
@@ -500,7 +501,9 @@ void MainWindow::updateChatHeader()
     const auto title = index.data(ConversationModel::PeerNameRole).toString();
     m_chatTitle->setToolTip(title.toHtmlEscaped());
     m_chatTitle->setText(title);
-    const QPixmap avatar = Avatar::pixmap(36, index.data(ConversationModel::AvatarPathRole).toString());
+    const QPixmap avatar = group
+        ? Avatar::groupPixmap(36, index.data(ConversationModel::GroupAvatarPathsRole).toStringList())
+        : Avatar::pixmap(36, index.data(ConversationModel::AvatarPathRole).toString());
     m_chatAvatar->setPixmap(avatar);
     m_chatAvatar->setVisible(!avatar.isNull());
     QString detail = group ? QStringLiteral("群聊") : QStringLiteral("单聊");

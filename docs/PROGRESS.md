@@ -865,3 +865,9 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 新增 `server/sql/clear_local_data.sql`，要求显式指定当前库名，保留表结构、外键和自增序号。仅用于确实需要丢弃所有业务数据的本机开发库。
 - 通过临时本地工具 `cd server; go run ../runtime/clear_local_data.go` 核对本机地址、库名、表及账号数量，按脚本顺序执行 10 条 DELETE。提交前和提交后逐表检查均为零行。临时工具不随项目分发。
 - 未操作 MinIO、Redis、Kafka 或客户端缓存。旧客户端应退出，使用新头像重新注册。
+
+### 2026-12-27 · 群聊组合头像和搜索结果头像回归
+
+- 会话列表和标题栏使用前四位有头像的成员照片。后台按群串行加载，五分钟内复用成员信息，打开群聊及成员变更后使用最新名单。头像版本变化时更新拼图，切换账号时清除成员与照片映射。没有可用照片时不生成替代头像。
+- 搜索行在昵称与用户名相同时只显示一次。用本地 HTTP 测试覆盖搜索响应、鉴权下载、列表显示、群成员预取与缓存、头像变更和账号清理。未改动服务端接口。
+- `cmake --build client/qt/build-contacts -j 4` 成功，`ctest --test-dir client/qt/build-contacts --output-on-failure` 7/7 通过。关闭测试照片后单独运行 `goim_client_window_tests.exe` 6/6 通过。检查原生 Qt 窗口预览中搜索结果、双角标和二至四人组合头像。未往真实存储写入照片，未使用真实账号联调。

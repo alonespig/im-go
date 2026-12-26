@@ -69,7 +69,7 @@ QListWidget *personList(const QString &name)
 QListWidgetItem *addPerson(QListWidget *list, const UserProfile &user, bool includeUsername)
 {
     const QString name = displayName(user);
-    const QString detail = name + QStringLiteral("   @") + user.username;
+    const QString detail = name == user.username ? name : name + QStringLiteral("   @") + user.username;
     auto *item = new QListWidgetItem(includeUsername ? detail : name, list);
     item->setSizeHint(QSize(100, 54));
     item->setData(Qt::UserRole, user.id);

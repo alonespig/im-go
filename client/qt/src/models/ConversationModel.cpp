@@ -85,6 +85,15 @@ QVariant ConversationModel::data(const QModelIndex &index, int role) const
         return item.type;
     case PeerIdRole:
         return item.peerId;
+    case GroupAvatarPathsRole: {
+        QStringList paths;
+        const auto members = m_groupMembers.value(item.id);
+        for (const auto &id : members) {
+            if (m_avatarPaths.contains(id))
+                paths.append(m_avatarPaths.value(id));
+        }
+        return paths;
+    }
     case AvatarPathRole:
         return item.avatarPath;
     default:
@@ -104,6 +113,7 @@ void ConversationModel::replace(const QVector<ConversationSummary> &conversation
         if (incomingIds.contains(m_conversations.at(row).id))
             continue;
         beginRemoveRows(QModelIndex(), row, row);
+        m_groupMembers.remove(m_conversations.at(row).id);
         m_conversations.removeAt(row);
         endRemoveRows();
     }
@@ -143,6 +153,8 @@ void ConversationModel::ensureConversation(const ConversationSummary &conversati
 
 void ConversationModel::clear()
 {
+    m_groupMembers.clear();
+    m_avatarPaths.clear();
     if (m_conversations.isEmpty())
         return;
     beginResetModel();
@@ -216,16 +228,29 @@ int ConversationModel::typeOf(const QString &conversationId) const
     return row >= 0 ? m_conversations.at(row).type : 0;
 }
 
+void ConversationModel::setGroupAvatarMembers(const QString &id, const QStringList &members)
+{
+    const int row = rowOf(id);
+    if (row < 0 || m_conversations.at(row).type != 2 || m_groupMembers.value(id) == members)
+        return;
+    m_groupMembers.insert(id, members);
+    emit dataChanged(index(row), index(row), {GroupAvatarPathsRole});
+}
+
 void ConversationModel::updateUserAvatar(const QString &userId, const QString &avatarPath)
 {
-    bool changed = false;
+    const bool changed = m_avatarPaths.value(userId) != avatarPath;
+    if (avatarPath.isEmpty())
+        m_avatarPaths.remove(userId);
+    else
+        m_avatarPaths.insert(userId, avatarPath);
     for (int row = 0; row < m_conversations.size(); ++row) {
         ConversationSummary &item = m_conversations[row];
         if (item.type == 1 && item.peerId == userId && item.avatarPath != avatarPath) {
             item.avatarPath = avatarPath;
             emit dataChanged(index(row), index(row), {AvatarPathRole});
-            changed = true;
+        } else if (changed && item.type == 2 && m_groupMembers.value(item.id).contains(userId)) {
+            emit dataChanged(index(row), index(row), {GroupAvatarPathsRole});
         }
     }
-    Q_UNUSED(changed)
 }

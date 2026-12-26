@@ -44,6 +44,58 @@ inline QPixmap pixmap(int size, const QString &path)
     return result;
 }
 
+// 群头像只使用可解码的成员照片，两人并排、三人居中、四人平铺。
+inline QPixmap groupPixmap(int size, const QStringList &paths)
+{
+    if (paths.isEmpty())
+        return {};
+    if (paths.size() == 1)
+        return pixmap(size, paths.first());
+    const QString key = QStringLiteral("group:%1:").arg(size) + paths.join(QChar(0));
+    QPixmap result;
+    if (QPixmapCache::find(key, &result))
+        return result;
+    QVector<QPixmap> faces;
+    for (const auto &path : paths) {
+        const auto image = pixmap(size, path);
+        if (!image.isNull())
+            faces.append(image);
+        if (faces.size() == 4)
+            break;
+    }
+    if (faces.size() < 2)
+        return faces.value(0);
+    result = QPixmap(size * 2, size * 2);
+    result.setDevicePixelRatio(2);
+    result.fill(Qt::transparent);
+    QPainter painter(&result);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    QPainterPath clip;
+    clip.addRoundedRect(QRectF(0, 0, size, size), 4, 4);
+    painter.setClipPath(clip);
+    painter.fillRect(QRectF(0, 0, size, size), QColor("#E2E8F0"));
+    const int side = (size - 4) / 2;
+    const int far = size - side - 1;
+    for (int i = 0; i < faces.size(); ++i) {
+        const auto &face = faces.at(i);
+        if (faces.size() == 2) {
+            // 取中央纵向区域，避免叠放时挡住另一位成员的脸。
+            const int width = size / 2 - 1;
+            painter.drawPixmap(QRect(i * (width + 2), 0, width, size), face,
+                               QRect(size - width, 0, width * 2, size * 2));
+            continue;
+        }
+        const bool topCenter = faces.size() == 3 && i == 0;
+        const int column = (i + faces.size()) % 2;
+        const int x = topCenter ? (size - side) / 2 : (column ? far : 1);
+        const int y = i < faces.size() - 2 ? 1 : far;
+        painter.drawPixmap(QRect(x, y, side, side), face);
+    }
+    painter.end();
+    QPixmapCache::insert(key, result);
+    return result;
+}
+
 // 保留原始头像颜色，避免系统样式给已选行的图片再覆盖一层高亮色。
 inline QIcon listIcon(int size, const QString &path)
 {

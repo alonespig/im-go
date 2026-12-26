@@ -3,6 +3,8 @@
 #include "protocol/Types.h"
 
 #include <QObject>
+#include <QHash>
+#include <QQueue>
 #include <QVector>
 #include <QTimer>
 
@@ -24,6 +26,7 @@ public:
     void removeFriend(const QString &friendId);
     void startDirectConversation(const QString &peerId);
     void createGroup(const QString &name, const QStringList &memberIds);
+    void syncGroupAvatars(const QVector<ConversationSummary> &items);
     void loadGroupMembers(const QString &conversationId);
     void inviteGroupMembers(const QString &conversationId, const QStringList &memberIds);
     void removeGroupMember(const QString &conversationId, const QString &userId);
@@ -47,11 +50,17 @@ signals:
     void groupInvited(const QString &conversationId);
     void groupMemberRemoved(const QString &conversationId, const QString &userId);
     void groupMembersFailed(const QString &conversationId);
+    void groupAvatarMembersLoaded(const QString &conversationId, const QVector<GroupMemberItem> &members);
     void groupMembersLoaded(const QString &conversationId, const QVector<GroupMemberItem> &members);
     void operationSucceeded(const QString &message);
     void operationFailed(const QString &message);
 
 private:
+    void fetchMembers(const QString &conversationId, bool avatarOnly);
+    void fetchNextAvatar();
+    QQueue<QString> m_avatarQueue;
+    QHash<QString, qint64> m_groupChecked;
+    QString m_loadingAvatar;
     void setPendingCount(int count);
     QTimer m_pendingTimer;
     quint64 m_pendingGeneration = 0;

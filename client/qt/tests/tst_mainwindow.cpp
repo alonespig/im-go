@@ -70,15 +70,34 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QTcpServer server;
         QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QString version = QUuid::createUuid().toString();
         int downloads = 0;
+        int groupLoads = 0;
         connect(&server, &QTcpServer::newConnection, this, [&]() {
             auto *socket = server.nextPendingConnection();
             connect(socket, &QTcpSocket::readyRead, socket, [&, socket, request = QByteArray()]() mutable {
                 request += socket->readAll();
                 if (!request.contains("\r\n\r\n"))
                     return;
-                QVERIFY(request.startsWith("GET /api/v1/users/2/avatar "));
                 QVERIFY(request.toLower().contains("authorization: bearer test"));
+                if (request.startsWith("GET /api/v1/users/search?") || request.contains("/members ")) {
+                    QByteArray data;
+                    if (request.contains("/members ")) {
+                        QVERIFY(request.startsWith("GET /api/v1/conversations/7/members "));
+                        ++groupLoads;
+                        data = R"([{"user_id":"1"},{"user_id":"2","avatar_key":")" + version.toUtf8()
+                            + R"("},{"user_id":"3","avatar_key":"v3"}])";
+                    } else {
+                        data = R"({"items":[{"id":"2","username":"lin","nickname":"lin","avatar_key":")"
+                            + version.toUtf8() + R"("}]})";
+                    }
+                    const auto body = R"({"code":0,"message":"ok","data":)" + data + "}";
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                                  + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                    socket->disconnectFromHost();
+                    return;
+                }
+                QVERIFY(request.startsWith("GET /api/v1/users/2/avatar "));
                 QImage image(80, 48, QImage::Format_RGB32);
                 image.fill(++downloads == 1 ? Qt::red : Qt::blue);
                 QBuffer buffer;
@@ -106,10 +125,49 @@ private slots:
             path = local;
             window.setCurrentUserAvatar(local);
         });
-        const QString version = QUuid::createUuid().toString();
-        manager.requestProfile("2", version);
-        manager.requestProfile("2", version);
-        QTRY_VERIFY(!path.isEmpty());
+        SocialController social(&http, &session);
+        ContactsDialog contacts(&social);
+        connect(&manager, &AvatarManager::ready, &contacts, &ContactsDialog::setUserAvatar);
+        connect(&social, &SocialController::usersFound, &manager, [&](const QVector<UserProfile> &users) {
+            for (const auto &user : users)
+                manager.requestProfile(user.id, user.avatarKey);
+        });
+        for (auto *button : contacts.findChildren<QPushButton *>()) {
+            if (button->text() == QStringLiteral("添加好友"))
+                button->click();
+        }
+        social.searchUsers("lin");
+        auto *results = contacts.findChild<QListWidget *>("userResults");
+        QVERIFY(results);
+        QTRY_COMPARE(results->count(), 1);
+        QCOMPARE(results->item(0)->text(), QStringLiteral("lin"));
+        QTRY_VERIFY(!results->item(0)->icon().isNull());
+        QVERIFY(!path.isEmpty());
+
+        ConversationSummary group;
+        group.id = "7";
+        group.type = 2;
+        conversations.replace({group});
+        connect(&manager, &AvatarManager::ready, &conversations, &ConversationModel::updateUserAvatar);
+        connect(&social, &SocialController::groupAvatarMembersLoaded, &conversations,
+                [&](const QString &id, const QVector<GroupMemberItem> &members) {
+            QCOMPARE(members.size(), 2);
+            QCOMPARE(members.first().userId, QStringLiteral("2"));
+            conversations.setGroupAvatarMembers(id, {members.first().userId, members.last().userId});
+            manager.requestProfile("2", members.first().avatarKey);
+        });
+        QSignalSpy fullList(&social, &SocialController::groupMembersLoaded);
+        const auto paths = [&]() {
+            return conversations.index(0).data(ConversationModel::GroupAvatarPathsRole).toStringList();
+        };
+        social.syncGroupAvatars({group});
+        social.syncGroupAvatars({group});
+        QTRY_COMPARE(paths(), QStringList{path});
+        QCOMPARE(fullList.size(), 0);
+        social.syncGroupAvatars({group});
+        social.loadGroupMembers(group.id);
+        QTRY_COMPARE(fullList.size(), 1);
+        QCOMPARE(groupLoads, 2);
         auto *avatar = window.findChild<QLabel *>("navAvatar");
         QVERIFY(avatar && !avatar->pixmap().isNull());
         auto center = [avatar]() {
@@ -124,9 +182,18 @@ private slots:
         QTRY_VERIFY(!path.isEmpty() && path != old);
         QCOMPARE(downloads, 2);
         QCOMPARE(center(), QColor(Qt::blue));
+        QCOMPARE(paths(), QStringList{path});
+        QVERIFY(!results->item(0)->icon().isNull());
         QVERIFY(!QFile::exists(old));
         manager.requestProfile("2", {});
         QVERIFY(avatar->isHidden());
+        QVERIFY(paths().isEmpty());
+        QVERIFY(results->item(0)->icon().isNull());
+        conversations.updateUserAvatar("2", old);
+        conversations.clear();
+        conversations.replace({group});
+        conversations.setGroupAvatarMembers("7", {"2"});
+        QVERIFY(paths().isEmpty());
         QVERIFY(path.isEmpty());
     }
 
@@ -658,6 +725,18 @@ private slots:
             conversations.updateUserAvatar(it.key(), it.value());
             messages.updateUserAvatar(it.key(), it.value());
         }
+        auto *chatPhoto = header->findChild<QLabel *>("chatAvatar");
+        QVERIFY(chatPhoto);
+        conversations.setGroupAvatarMembers(group.id, {"1", "2"});
+        if (m_photos.isEmpty()) {
+            conversations.updateUserAvatar("1", thumbnailPath);
+            conversations.updateUserAvatar("2", thumbnailPath);
+        }
+        QVERIFY(chatPhoto->isVisible() && !chatPhoto->pixmap().isNull());
+        conversations.replace(summaries);
+        QCOMPARE(conversations.index(0).data(ConversationModel::GroupAvatarPathsRole).toStringList().size(), 2);
+        conversations.setGroupAvatarMembers("9", {"3", "4", "2", "5"});
+        conversations.setGroupAvatarMembers("12", {"4", "1", "3"});
         if (!m_photos.isEmpty()) {
             QVERIFY(!members->item(0)->icon().isNull());
             QVERIFY(!members->item(1)->icon().isNull());

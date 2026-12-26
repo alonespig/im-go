@@ -4,6 +4,7 @@
 
 #include <QAbstractListModel>
 #include <QVector>
+#include <QHash>
 
 class ConversationModel final : public QAbstractListModel {
     Q_OBJECT
@@ -19,6 +20,7 @@ public:
         TypeRole,
         PeerIdRole,
         AvatarPathRole,
+        GroupAvatarPathsRole,
     };
 
     explicit ConversationModel(QObject *parent = nullptr);
@@ -34,8 +36,11 @@ public:
     void markRead(const QString &conversationId, const QString &throughSeq);
     int rowOf(const QString &conversationId) const;
     int typeOf(const QString &conversationId) const;
+    void setGroupAvatarMembers(const QString &id, const QStringList &members);
     void updateUserAvatar(const QString &userId, const QString &avatarPath);
 
 private:
     QVector<ConversationSummary> m_conversations;
+    QHash<QString, QStringList> m_groupMembers;
+    QHash<QString, QString> m_avatarPaths;
 };

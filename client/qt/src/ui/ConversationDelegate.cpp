@@ -60,7 +60,9 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     const quint64 unread = index.data(ConversationModel::UnreadRole).toULongLong();
 
     const QRect avatar(row.left() + 11, row.top() + 12, 42, 42);
-    const QPixmap image = Avatar::pixmap(avatar.width(), index.data(ConversationModel::AvatarPathRole).toString());
+    const QPixmap image = index.data(ConversationModel::TypeRole).toInt() == 2
+        ? Avatar::groupPixmap(avatar.width(), index.data(ConversationModel::GroupAvatarPathsRole).toStringList())
+        : Avatar::pixmap(avatar.width(), index.data(ConversationModel::AvatarPathRole).toString());
     if (!image.isNull())
         painter->drawPixmap(avatar.topLeft(), image);
     const int textLeft = image.isNull() ? avatar.left() + 3 : avatar.right() + 11;
