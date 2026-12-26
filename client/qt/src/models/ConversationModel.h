@@ -14,6 +14,7 @@ public:
         PeerNameRole,
         PreviewRole,
         UnreadRole,
+        LastReadSeqRole,
         LastTimeRole,
         TypeRole,
         PeerIdRole,

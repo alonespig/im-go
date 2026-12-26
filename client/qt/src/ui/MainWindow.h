@@ -12,6 +12,8 @@ class MessageModel;
 class MessageDelegate;
 class QLabel;
 class QListView;
+class QListWidget;
+class QLineEdit;
 class QProgressBar;
 class QPushButton;
 class QStackedWidget;
@@ -25,6 +27,8 @@ public:
 
     void setCurrentUser(const UserProfile &user);
     void setCurrentUserAvatar(const QString &localPath);
+    void setGroupMembers(const QString &conversationId, const QVector<GroupMemberItem> &members);
+    void groupMembersFailed(const QString &conversationId);
     void setRealtimeStatus(const QString &status);
     void setConnectionStatus(const QString &status);
     void setSyncStatus(const QString &status);
@@ -56,6 +60,7 @@ signals:
     void transferCancelRequested(const QString &attachmentId, const QString &clientMsgId, bool upload);
     void contactsRequested();
     void groupsRequested();
+    void memberListRequested(const QString &conversationId);
     void groupMembersRequested(const QString &conversationId);
 
 protected:
@@ -66,6 +71,10 @@ private:
     QWidget *createConversationPane();
     QWidget *createChatPane();
     QPushButton *createNavButton(const QString &text, const QString &hint);
+    void showConversation(const QModelIndex &index);
+    void updateChatHeader();
+    void createMemberPanel(QWidget *pane);
+    void positionMemberPanel();
     void updateEmptyState();
     void updateComposerState();
     void saveCurrentDraft();
@@ -77,7 +86,18 @@ private:
     ConversationModel *m_conversations;
     MessageModel *m_messages;
     MessageDelegate *m_messageDelegate = nullptr;
-    QLabel *m_userLabel = nullptr;
+    QPushButton *m_messagesNav = nullptr;
+    QPushButton *m_contactsNav = nullptr;
+    QLabel *m_chatAvatar = nullptr;
+    QLabel *m_memberTitle = nullptr;
+    QWidget *m_memberPanel = nullptr;
+    QListWidget *m_members = nullptr;
+    QLineEdit *m_memberSearch = nullptr;
+    QLineEdit *m_search = nullptr;
+    QPushButton *m_imageButton = nullptr;
+    QString m_syncText;
+    int m_memberCount = -1;
+    bool m_memberLoadFailed = false;
     QLabel *m_currentAvatar = nullptr;
     QLabel *m_realtimeStatus = nullptr;
     QLabel *m_syncStatus = nullptr;

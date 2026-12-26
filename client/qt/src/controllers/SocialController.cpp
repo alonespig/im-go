@@ -170,7 +170,10 @@ void SocialController::loadGroupMembers(const QString &conversationId)
             }
             emit groupMembersLoaded(conversationId, members);
         },
-        [this](int, const QString &message) { emit operationFailed(message); });
+        [this, conversationId](int, const QString &message) {
+            emit groupMembersFailed(conversationId);
+            emit operationFailed(message);
+        });
 }
 
 void SocialController::inviteGroupMembers(const QString &conversationId, const QStringList &memberIds)

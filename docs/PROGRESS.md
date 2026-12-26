@@ -780,3 +780,10 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 接入本地选图、居中预览、更换与移除。提交经过校验的原图快照，未选择时沿用原注册请求。注册成功后用隔离的临时登录会话核验用户 ID 并上传头像，随后请求注销。头像失败仍回登录页并提示可在设置补传。
 - `cmake --build client/qt/build-qt6 -j 4` 成功。指定 Qt 插件目录和 `QT_QPA_PLATFORM=offscreen` 后执行 `ctest --test-dir client/qt/build-qt6 --output-on-failure`，7/7 通过。运行 `goim_client_registration_tests.exe` 并检查注册窗口截图，覆盖格式、大小、移除、原始内容保留，以及回环 HTTP 注册、登录、身份不匹配、上传成功和失败分支。
 - 本机未安装 Qt WebP 插件，注册页仅显示可解码的 PNG、JPEG、GIF。没有写入真实服务或 MinIO，实际对象存储及注销结果仍需集成验收。
+
+### Qt 聊天主界面与群成员侧栏
+
+- 落地 68 px 深色导航、默认 294 px 会话栏、68 px 标题栏与 143 px 编辑区。统一头像居中裁切与缺省图标、未读数、气泡和文件操作，按进入会话时的已读序号显示新消息分隔。修正图片预览抢占另存为和取消按钮点击的问题。
+- 接入 Ctrl+K 搜索、联系人入口与独立图片按钮。使用现有群成员接口显示昵称、人数和可搜索侧栏，窄窗覆盖、宽窗并排。保留既有管理窗口，过滤其他会话的返回结果。无服务端契约变更。
+- `cmake --build client/qt/build-qt6 -j 4` 成功。分别以 Qt offscreen 和 Windows 原生平台运行 `ctest --test-dir client/qt/build-qt6 --output-on-failure` 均为 7/7 通过。检查注册、1240×760 聊天和 900×600 侧栏的 Qt 窗口截图，包含 Windows 125% 缩放。测试覆盖搜索、成员过滤与失败重试、跨会话草稿、Esc 收起、图片按钮命中和账号清理。
+- 窗口测试采用本地样例数据。本轮未连接真实群聊或执行跨节点收发，未对真实 MinIO 做上传验收。

@@ -5,6 +5,7 @@
 
 #include <QApplication>
 #include <QImage>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QStyleOptionViewItem>
 #include <QTemporaryDir>
@@ -66,13 +67,13 @@ private slots:
 
         ConversationDelegate delegate;
         QStyleOptionViewItem option;
-        option.rect = QRect(0, 0, 280, 64);
+        option.rect = QRect(0, 0, 280, 67);
         option.font = QApplication::font();
         QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
         image.fill(Qt::transparent);
         QPainter painter(&image);
         delegate.paint(&painter, option, model.index(0));
-        QCOMPARE(delegate.sizeHint(option, model.index(0)).height(), 64);
+        QCOMPARE(delegate.sizeHint(option, model.index(0)).height(), 67);
         QVERIFY(!image.isNull());
     }
 
@@ -110,6 +111,13 @@ private slots:
         option.rect = QRect(0, 0, 560, 320);
         option.font = QApplication::font();
         const MessageLayout layout = delegate.layoutFor(option, model.index(0));
+        QSignalSpy save(&delegate, &MessageDelegate::attachmentRequested);
+        QSignalSpy preview(&delegate, &MessageDelegate::imagePreviewRequested);
+        QMouseEvent click(QEvent::MouseButtonRelease, layout.action.center(), layout.action.center(),
+                          Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QVERIFY(delegate.editorEvent(&click, &model, option, model.index(0)));
+        QCOMPARE(save.size(), 1);
+        QCOMPARE(preview.size(), 0);
         QVERIFY(layout.thumbnail.isValid());
         QVERIFY(!layout.thumbnail.intersects(layout.content));
         QVERIFY(!layout.content.intersects(layout.action));

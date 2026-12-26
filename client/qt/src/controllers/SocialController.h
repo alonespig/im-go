@@ -33,6 +33,7 @@ signals:
     void friendsLoaded(const QVector<UserProfile> &friends);
     void directConversationReady(const ConversationSummary &conversation);
     void groupCreated(const ConversationSummary &conversation);
+    void groupMembersFailed(const QString &conversationId);
     void groupMembersLoaded(const QString &conversationId, const QVector<GroupMemberItem> &members);
     void operationSucceeded(const QString &message);
     void operationFailed(const QString &message);

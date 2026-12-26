@@ -77,6 +77,8 @@ QVariant ConversationModel::data(const QModelIndex &index, int role) const
         return item.lastMessage.isEmpty() ? QStringLiteral("暂无消息") : item.lastMessage;
     case UnreadRole:
         return QVariant::fromValue(item.unreadCount);
+    case LastReadSeqRole:
+        return QVariant::fromValue(item.lastReadSeq);
     case LastTimeRole:
         return item.lastMessageAt;
     case TypeRole:

@@ -1,6 +1,7 @@
 #include "ui/MessageDelegate.h"
 
 #include "models/MessageModel.h"
+#include "ui/Avatar.h"
 #include "protocol/Types.h"
 
 #include <QDateTime>
@@ -15,18 +16,17 @@
 #include <QtMath>
 
 namespace {
-constexpr int kHorizontalMargin = 16;
+constexpr int kHorizontalMargin = 32;
 constexpr int kVerticalMargin = 7;
 constexpr int kAvatarSize = 32;
-constexpr int kAvatarGap = 8;
+constexpr int kAvatarGap = 10;
 constexpr int kSeparatorHeight = 20;
 constexpr int kBubblePadding = 10;
 constexpr int kMetaHeight = 18;
 constexpr int kMetaGap = 4;
 constexpr int kActionHeight = 28;
-constexpr int kActionWidth = 72;
+constexpr int kActionWidth = 48;
 constexpr int kAttachmentIconSize = 38;
-constexpr int kAttachmentContentGap = 4;
 
 QString stateText(MessageState state)
 {
@@ -157,9 +157,12 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
             || previous.secsTo(createdAt) >= 300 || previous.secsTo(createdAt) < 0;
     }
     int contentTop = option.rect.top() + kVerticalMargin;
-    if (showSeparator) {
+    const bool unread = m_firstUnread && index.data(MessageModel::SeqRole).toString().toULongLong() == m_firstUnread;
+    if (showSeparator || unread) {
         const QDate today = QDate::currentDate();
-        if (createdAt.date() == today)
+        if (unread)
+            result.separatorText = QStringLiteral("以下为新消息");
+        else if (createdAt.date() == today)
             result.separatorText = QStringLiteral("今天 %1").arg(createdAt.toString(QStringLiteral("HH:mm")));
         else if (createdAt.date() == today.addDays(-1))
             result.separatorText = QStringLiteral("昨天 %1").arg(createdAt.toString(QStringLiteral("HH:mm")));
@@ -169,12 +172,17 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
                                   option.rect.top() + 4,
                                   viewportWidth - 2 * kHorizontalMargin,
                                   kSeparatorHeight);
-        contentTop = static_cast<int>(result.separator.bottom()) + 4;
+        contentTop = static_cast<int>(result.separator.bottom()) + 12;
     }
     const int availableWidth = qMax(100, viewportWidth - 2 * kHorizontalMargin
                                              - kAvatarSize - kAvatarGap);
     const int maxBubbleWidth = qMax(104, qMin(availableWidth, qRound(availableWidth * 0.72)));
-    const int top = contentTop;
+    if (!result.outgoing)
+        result.senderName = m_names.value(index.data(MessageModel::SenderIdRole).toString());
+    if (!result.senderName.isEmpty())
+        result.sender = QRectF(option.rect.left() + kHorizontalMargin + kAvatarSize + kAvatarGap,
+                               contentTop, availableWidth, 18);
+    const int top = contentTop + (result.sender.isNull() ? 0 : 21);
 
     if (result.attachment && kind == MessageKind::Image) {
         QSize imageSize(240, 160);
@@ -192,7 +200,7 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
         result.thumbnail = result.bubble;
         result.avatar = result.outgoing
             ? QRectF(option.rect.right() - kHorizontalMargin - kAvatarSize, top + 1, kAvatarSize, kAvatarSize)
-            : QRectF(option.rect.left() + kHorizontalMargin, top + 1, kAvatarSize, kAvatarSize);
+            : QRectF(option.rect.left() + kHorizontalMargin, contentTop + 1, kAvatarSize, kAvatarSize);
         const int progress = index.data(MessageModel::ProgressRole).toInt();
         if (progress >= 0 && progress < 100)
             result.progress = QRectF(result.bubble.left(), result.bubble.bottom() - 5,
@@ -206,46 +214,24 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
     }
 
     if (result.attachment) {
-        const int cardWidth = qMax(qMin(196, availableWidth), qMin(300, maxBubbleWidth + 36));
-        const int innerWidth = qMax(72, cardWidth - 2 * kBubblePadding);
-        const bool image = kind == MessageKind::Image;
-        const int thumbnailHeight = image ? qBound(80, innerWidth / 2, 140) : 0;
-        const int firstRowHeight = qMax(kAttachmentIconSize, 40);
+        const int cardWidth = qMin(availableWidth, 310);
         const int progress = index.data(MessageModel::ProgressRole).toInt();
-        const int progressHeight = progress >= 0 && progress < 100 ? 12 : 0;
-        const int bodyHeight = image ? thumbnailHeight + 6 + 40 : firstRowHeight;
-        const int bubbleHeight = kBubblePadding + bodyHeight + kAttachmentContentGap
-            + progressHeight + kAttachmentContentGap + kActionHeight + kBubblePadding;
+        const int progressHeight = progress >= 0 && progress < 100 ? 10 : 0;
+        const int bubbleHeight = 60 + progressHeight;
         const qreal x = result.outgoing
             ? option.rect.right() - kHorizontalMargin - kAvatarSize - kAvatarGap - cardWidth
             : option.rect.left() + kHorizontalMargin + kAvatarSize + kAvatarGap;
         result.bubble = QRectF(x, top, cardWidth, bubbleHeight);
         result.avatar = result.outgoing
             ? QRectF(option.rect.right() - kHorizontalMargin - kAvatarSize, top + 1, kAvatarSize, kAvatarSize)
-            : QRectF(option.rect.left() + kHorizontalMargin, top + 1, kAvatarSize, kAvatarSize);
-        qreal cursor = result.bubble.top() + kBubblePadding;
-        if (image) {
-            result.thumbnail = QRectF(result.bubble.left() + kBubblePadding, cursor,
-                                      innerWidth, thumbnailHeight);
-            cursor += thumbnailHeight + 6;
-            result.content = QRectF(result.bubble.left() + kBubblePadding, cursor, innerWidth, 40);
-        } else {
-            result.icon = QRectF(result.bubble.left() + kBubblePadding, cursor,
-                                 kAttachmentIconSize, kAttachmentIconSize);
-            const int infoLeft = static_cast<int>(result.icon.right()) + 9;
-            const int infoWidth = qMax(24, static_cast<int>(result.bubble.right()) - kBubblePadding - infoLeft);
-            result.content = QRectF(infoLeft, cursor, infoWidth, firstRowHeight);
-        }
-        cursor += image ? 40 : firstRowHeight;
-        cursor += kAttachmentContentGap;
-        if (progressHeight > 0) {
-            result.progress = QRectF(result.bubble.left() + kBubblePadding, cursor,
-                                     innerWidth, 6);
-            cursor += progressHeight;
-        }
+            : QRectF(option.rect.left() + kHorizontalMargin, contentTop + 1, kAvatarSize, kAvatarSize);
+        result.icon = QRectF(x + kBubblePadding, top + 11, kAttachmentIconSize, kAttachmentIconSize);
         result.action = QRectF(result.bubble.right() - kBubblePadding - kActionWidth,
-                               result.bubble.bottom() - kBubblePadding - kActionHeight,
-                               kActionWidth, kActionHeight);
+                               top + 16, kActionWidth, kActionHeight);
+        const qreal left = result.icon.right() + 9;
+        result.content = QRectF(left, top + kBubblePadding, result.action.left() - left - 8, 40);
+        if (progressHeight)
+            result.progress = QRectF(x + kBubblePadding, top + 56, cardWidth - 2 * kBubblePadding, 5);
         if (showMeta)
             result.meta = QRectF(result.bubble.left(), result.bubble.bottom() + kMetaGap,
                                  result.bubble.width(), kMetaHeight);
@@ -269,7 +255,7 @@ MessageLayout MessageDelegate::layoutFor(const QStyleOptionViewItem &option,
     result.bubble = QRectF(x, top, bubbleWidth, bubbleHeight);
     result.avatar = result.outgoing
         ? QRectF(option.rect.right() - kHorizontalMargin - kAvatarSize, top + 1, kAvatarSize, kAvatarSize)
-        : QRectF(option.rect.left() + kHorizontalMargin, top + 1, kAvatarSize, kAvatarSize);
+        : QRectF(option.rect.left() + kHorizontalMargin, contentTop + 1, kAvatarSize, kAvatarSize);
     result.content = QRectF(result.bubble.left() + kBubblePadding,
                             result.bubble.top() + kBubblePadding,
                             contentWidth, textHeight);
@@ -297,9 +283,9 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     painter->setRenderHint(QPainter::Antialiasing, true);
     if (!metrics.separator.isNull()) {
         QFont separatorFont = option.font;
-        separatorFont.setPointSizeF(qMax(7.5, separatorFont.pointSizeF() - 1.0));
+        separatorFont.setPixelSize(12);
         painter->setFont(separatorFont);
-        painter->setPen(QColor(QStringLiteral("#798593")));
+        painter->setPen(QColor(QStringLiteral("#566E64")));
         painter->drawText(metrics.separator, Qt::AlignCenter, metrics.separatorText);
         const int textWidth = QFontMetrics(separatorFont).horizontalAdvance(metrics.separatorText);
         const qreal lineY = metrics.separator.center().y();
@@ -307,48 +293,36 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
         const qreal rightStart = metrics.separator.center().x() + textWidth / 2.0 + 10;
         painter->setPen(QColor(QStringLiteral("#E3E7EB")));
         if (leftEnd > metrics.separator.left())
-            painter->drawLine(QPointF(metrics.separator.left(), lineY), QPointF(leftEnd, lineY));
+            painter->drawLine(QPointF(qMax(metrics.separator.left(), leftEnd - 34), lineY), QPointF(leftEnd, lineY));
         if (rightStart < metrics.separator.right())
-            painter->drawLine(QPointF(rightStart, lineY), QPointF(metrics.separator.right(), lineY));
+            painter->drawLine(QPointF(rightStart, lineY), QPointF(qMin(metrics.separator.right(), rightStart + 34), lineY));
     }
 
-    const QString avatarPath = index.data(MessageModel::AvatarPathRole).toString();
-    const QPixmap avatarPixmap = avatarPath.isEmpty() ? QPixmap() : QPixmap(avatarPath);
-    if (!avatarPixmap.isNull()) {
-        QPainterPath clip;
-        clip.addRoundedRect(metrics.avatar, 4, 4);
-        painter->save();
-        painter->setClipPath(clip);
-        painter->drawPixmap(metrics.avatar.toRect(), avatarPixmap.scaled(
-            metrics.avatar.size().toSize(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
-        painter->restore();
-    } else {
-        const int hue = static_cast<int>(qHash(index.data(MessageModel::SenderIdRole).toString()) % 360);
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(QColor::fromHsv(hue, 62, 188));
-        painter->drawRoundedRect(metrics.avatar, 4, 4);
-        const QPointF avatarCenter = metrics.avatar.center();
-        painter->setBrush(QColor(255, 255, 255, 225));
-        painter->drawEllipse(QPointF(avatarCenter.x(), avatarCenter.y() - 4), 5, 5);
-        painter->drawEllipse(QPointF(avatarCenter.x(), avatarCenter.y() + 9), 9, 7);
+    Avatar::paint(*painter, metrics.avatar, index.data(MessageModel::AvatarPathRole).toString());
+    if (!metrics.sender.isNull()) {
+        QFont font = option.font;
+        font.setPixelSize(12);
+        painter->setFont(font);
+        painter->setPen(QColor("#51685F"));
+        painter->drawText(metrics.sender, Qt::AlignLeft | Qt::AlignVCenter,
+                          QFontMetrics(font).elidedText(metrics.senderName, Qt::ElideRight, metrics.sender.width()));
     }
 
-    QColor background = metrics.outgoing ? QColor(QStringLiteral("#DCEBFA"))
+    QColor background = metrics.outgoing ? QColor(QStringLiteral("#DEEFE6"))
                                          : QColor(QStringLiteral("#FFFFFF"));
-    QColor border = metrics.outgoing ? QColor(QStringLiteral("#C5D8EF"))
-                                     : QColor(QStringLiteral("#E0E5EB"));
+    QColor border = metrics.outgoing ? QColor(QStringLiteral("#CDE3D6"))
+                                     : QColor(QStringLiteral("#DFE8E3"));
     if (failed) {
         background = QColor(QStringLiteral("#FFF3F3"));
         border = QColor(QStringLiteral("#D98686"));
     }
     if (!(metrics.attachment && kind == MessageKind::Image)) {
         QPainterPath path;
-        path.addRoundedRect(metrics.bubble, metrics.attachment ? 5 : 6, metrics.attachment ? 5 : 6);
+        path.addRoundedRect(metrics.bubble, 5, 5);
         painter->fillPath(path, metrics.attachment ? QColor(QStringLiteral("#FFFFFF")) : background);
-        if (!metrics.attachment) {
-            painter->setPen(QPen(border, 1));
-            painter->drawPath(path);
-        }
+        painter->setPen(QPen(border, 1));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPath(path);
     }
 
     if (metrics.attachment) {
@@ -368,25 +342,25 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
                     painter->drawPixmap(targetRect, thumbnail, thumbnail.rect());
                 }
             } else {
-                painter->setPen(QColor(QStringLiteral("#798593")));
+                painter->setPen(QColor(QStringLiteral("#566E64")));
                 painter->drawText(metrics.thumbnail, Qt::AlignCenter, QStringLiteral("图片预览加载中"));
             }
         } else {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(QColor(QStringLiteral("#EAF1FB")));
+            painter->setBrush(QColor(QStringLiteral("#E6F2EC")));
             painter->drawRoundedRect(metrics.icon, 4, 4);
             QFont badgeFont = option.font;
             badgeFont.setBold(true);
-            badgeFont.setPointSizeF(qMax(7.5, badgeFont.pointSizeF() - 1.0));
+            badgeFont.setPixelSize(12);
             painter->setFont(badgeFont);
-            painter->setPen(QColor(QStringLiteral("#3568B8")));
+            painter->setPen(QColor(QStringLiteral("#166B54")));
             painter->drawText(metrics.icon, Qt::AlignCenter, attachmentBadge(index));
         }
 
         QFont nameFont = option.font;
         nameFont.setBold(true);
         painter->setFont(nameFont);
-        painter->setPen(QColor(QStringLiteral("#232B36")));
+        painter->setPen(QColor(QStringLiteral("#1E302D")));
         const QString name = attachmentName(index);
         const QRectF nameRect(metrics.content.left(), metrics.content.top(),
                               metrics.content.width(), 22);
@@ -395,9 +369,9 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
                                                             static_cast<int>(nameRect.width())));
 
         QFont detailFont = option.font;
-        detailFont.setPointSizeF(qMax(7.5, detailFont.pointSizeF() - 1.0));
+        detailFont.setPixelSize(12);
         painter->setFont(detailFont);
-        painter->setPen(QColor(QStringLiteral("#687386")));
+        painter->setPen(QColor(QStringLiteral("#566E64")));
         const QRectF detailRect(metrics.content.left(), metrics.content.top() + 22,
                                 metrics.content.width(), 18);
         const int progress = index.data(MessageModel::ProgressRole).toInt();
@@ -418,7 +392,7 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
             painter->setPen(Qt::NoPen);
             painter->setBrush(QColor(QStringLiteral("#D8E1EC")));
             painter->drawRoundedRect(metrics.progress, 3, 3);
-            painter->setBrush(QColor(QStringLiteral("#3568B8")));
+            painter->setBrush(QColor(QStringLiteral("#166B54")));
             const qreal ratio = qBound(0, progress, 100) / 100.0;
             painter->drawRoundedRect(QRectF(metrics.progress.left(), metrics.progress.top(),
                                             metrics.progress.width() * ratio, metrics.progress.height()),
@@ -426,11 +400,11 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
         }
 
         const bool transferring = progress >= 0 && progress < 100;
-        if (transferring || (option.state & QStyle::State_MouseOver)) {
-            painter->setPen(Qt::NoPen);
+        if (kind == MessageKind::File || transferring || (option.state & QStyle::State_MouseOver)) {
+            painter->setPen(QColor("#D7E5DE"));
             painter->setBrush(QColor(255, 255, 255, kind == MessageKind::Image ? 220 : 255));
             painter->drawRoundedRect(metrics.action, 3, 3);
-            painter->setPen(QColor(QStringLiteral("#2D5BA3")));
+            painter->setPen(QColor(QStringLiteral("#166B54")));
             const QString actionText = transferring ? QStringLiteral("取消")
                 : kind == MessageKind::Image
                     ? (index.data(MessageModel::LocalPathRole).toString().isEmpty()
@@ -442,7 +416,7 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
             painter->drawText(metrics.action, Qt::AlignCenter, actionText);
         }
     } else {
-        painter->setPen(QColor(QStringLiteral("#232B36")));
+        painter->setPen(QColor(QStringLiteral("#1E302D")));
         painter->setFont(option.font);
         drawWrappedText(painter, metrics.content,
                         index.data(MessageModel::TextRole).toString(), option.font);
@@ -451,10 +425,10 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     const QString stateLabel = stateText(state);
     if (!metrics.meta.isNull() && !stateLabel.isEmpty()) {
         QFont metaFont = option.font;
-        metaFont.setPointSizeF(qMax(7.5, metaFont.pointSizeF() - 1.0));
+        metaFont.setPixelSize(12);
         painter->setFont(metaFont);
         painter->setPen(failed ? QColor(QStringLiteral("#B33A3A"))
-                               : QColor(QStringLiteral("#687386")));
+                               : QColor(QStringLiteral("#566E64")));
         painter->drawText(metrics.meta,
                           metrics.outgoing ? Qt::AlignRight | Qt::AlignVCenter
                                            : Qt::AlignLeft | Qt::AlignVCenter,
@@ -476,12 +450,6 @@ bool MessageDelegate::editorEvent(QEvent *event, QAbstractItemModel *,
     const MessageLayout metrics = layoutFor(option, index);
     const MessageState state = static_cast<MessageState>(index.data(MessageModel::StateRole).toInt());
     const int progress = index.data(MessageModel::ProgressRole).toInt();
-    if (static_cast<MessageKind>(index.data(MessageModel::KindRole).toInt()) == MessageKind::Image
-        && metrics.thumbnail.contains(mouse->position())
-        && !index.data(MessageModel::ThumbnailPathRole).toString().isEmpty()) {
-        emit imagePreviewRequested(index);
-        return true;
-    }
     if (metrics.attachment && progress >= 0 && progress < 100
         && metrics.action.contains(mouse->position())) {
         emit transferCancelRequested(index);
@@ -494,6 +462,11 @@ bool MessageDelegate::editorEvent(QEvent *event, QAbstractItemModel *,
             return true;
         }
         emit attachmentRequested(index);
+        return true;
+    }
+    if (metrics.thumbnail.contains(mouse->position())
+        && !index.data(MessageModel::ThumbnailPathRole).toString().isEmpty()) {
+        emit imagePreviewRequested(index);
         return true;
     }
     if (state == MessageState::Failed && metrics.bubble.contains(mouse->position())) {

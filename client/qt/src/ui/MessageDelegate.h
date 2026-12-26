@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QRectF>
 #include <QString>
 #include <QStyledItemDelegate>
@@ -14,6 +15,8 @@ struct MessageLayout {
     QRectF progress;
     QRectF meta;
     QRectF separator;
+    QRectF sender;
+    QString senderName;
     QString separatorText;
     bool outgoing = false;
     bool attachment = false;
@@ -27,6 +30,8 @@ public:
     explicit MessageDelegate(QObject *parent = nullptr);
 
     void setCurrentUserId(const QString &userId);
+    void setSenderNames(const QHash<QString, QString> &names) { m_names = names; }
+    void setFirstUnread(quint64 seq) { m_firstUnread = seq; }
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     bool editorEvent(QEvent *event, QAbstractItemModel *model,
@@ -41,4 +46,6 @@ signals:
 
 private:
     QString m_currentUserId;
+    QHash<QString, QString> m_names;
+    quint64 m_firstUnread = 0;
 };

@@ -343,6 +343,9 @@ int main(int argc, char *argv[])
         groupDialog.raise();
         groupDialog.activateWindow();
     });
+    QObject::connect(&mainWindow, &MainWindow::memberListRequested, &social, &SocialController::loadGroupMembers);
+    QObject::connect(&social, &SocialController::groupMembersLoaded, &mainWindow, &MainWindow::setGroupMembers);
+    QObject::connect(&social, &SocialController::groupMembersFailed, &mainWindow, &MainWindow::groupMembersFailed);
     QObject::connect(&mainWindow, &MainWindow::groupMembersRequested, &groupDialog, [&](const QString &conversationId) {
         groupDialog.manageConversation(conversationId);
         groupDialog.show();

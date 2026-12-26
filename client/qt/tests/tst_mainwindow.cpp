@@ -7,6 +7,11 @@
 #include <QFileInfo>
 #include <QFile>
 #include <QListView>
+#include <QListWidget>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QTextEdit>
+#include <QLabel>
 #include <QPainter>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -27,15 +32,17 @@ private slots:
         group.id = QStringLiteral("7");
         group.type = 2;
         group.name = QStringLiteral("研发讨论");
-        group.lastSeq = 2;
-        group.lastMessage = QStringLiteral("[文件] 实验报告终稿_v2.0.pdf");
+        group.lastSeq = 4;
+        group.lastReadSeq = 3;
+        group.lastMessage = QStringLiteral("图表也更新了，麻烦再核对一下。");
         group.lastMessageAt = now;
-        group.unreadCount = 101;
+        group.unreadCount = 1;
         ConversationSummary peer = group;
         peer.id = QStringLiteral("8");
         peer.type = 1;
+        peer.lastMessageAt = now.addSecs(-180);
         peer.name.clear();
-        peer.peerName = QStringLiteral("Alice");
+        peer.peerName = QStringLiteral("许知");
         peer.lastMessage = QStringLiteral("这是一段用于验证会话摘要与未读角标不会重叠的长消息");
         peer.unreadCount = 3;
         conversations.replace({group, peer});
@@ -63,6 +70,15 @@ private slots:
         file.state = MessageState::Accepted;
         file.createdAt = now;
         messages.upsert(file);
+        ChatMessage reply = text;
+        reply.id = QStringLiteral("3");
+        reply.clientMsgId = QStringLiteral("m-3");
+        reply.senderId = QStringLiteral("1");
+        reply.seq = QStringLiteral("3");
+        reply.text = QStringLiteral("这是最新一版，附件里有完整的数据。");
+        reply.state = MessageState::Accepted;
+        reply.createdAt = now.addSecs(10);
+        messages.upsert(reply);
         QTemporaryDir previewDirectory;
         QVERIFY(previewDirectory.isValid());
         const QString thumbnailPath = previewDirectory.filePath(QStringLiteral("902.png"));
@@ -76,10 +92,10 @@ private slots:
         picturePainter.end();
         QVERIFY(picture.save(thumbnailPath));
         ChatMessage image = text;
-        image.id = QStringLiteral("3");
-        image.clientMsgId = QStringLiteral("m-3");
+        image.id = QStringLiteral("4");
+        image.clientMsgId = QStringLiteral("m-4");
         image.senderId = QStringLiteral("2");
-        image.seq = QStringLiteral("3");
+        image.seq = QStringLiteral("4");
         image.kind = MessageKind::Image;
         image.attachmentId = QStringLiteral("902");
         image.fileName = QStringLiteral("界面截图.png");
@@ -100,6 +116,8 @@ private slots:
         window.setConnectionStatus(QStringLiteral("在线"));
         window.setSyncStatus(QStringLiteral("已同步"));
         window.setConversations({group, peer});
+        QSignalSpy requested(&window, &MainWindow::memberListRequested);
+        window.resize(1240, 760);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
 
@@ -110,7 +128,25 @@ private slots:
         const QRect firstRect = conversationList->visualRect(first);
         QTest::mouseClick(conversationList->viewport(), Qt::LeftButton, Qt::NoModifier, firstRect.center());
         QTest::qWait(50);
-        QVERIFY(!window.selectedConversationId().isEmpty());
+        QCOMPARE(window.selectedConversationId(), group.id);
+        QCOMPARE(requested.size(), 1);
+        const QVector<GroupMemberItem> people{
+            {"1", "alice", "Alice", 2, "0"},
+            {"2", "lin", QStringLiteral("林遥"), 0, "0"}
+        };
+        window.setGroupMembers(group.id, people);
+        auto *composer = window.findChild<QTextEdit *>();
+        QVERIFY(composer);
+        composer->setPlainText(QStringLiteral("收到，我先核对一下报告。"));
+        auto *header = window.findChild<QWidget *>("chatHeader");
+        auto *membersButton = header->findChild<QPushButton *>();
+        auto *panel = window.findChild<QWidget *>("memberPanel");
+        auto *members = panel->findChild<QListWidget *>();
+        auto *filter = panel->findChild<QLineEdit *>();
+        QVERIFY(membersButton && members && filter);
+        QCOMPARE(members->count(), 2);
+        QVERIFY(!panel->isVisible());
+        QCoreApplication::processEvents();
 
         const QString previewPath = qEnvironmentVariable("GOIM_UI_PREVIEW_PATH");
         if (!previewPath.isEmpty()) {
@@ -119,6 +155,43 @@ private slots:
             QVERIFY(!pixmap.isNull());
             QVERIFY(pixmap.save(previewPath));
         }
+        membersButton->click();
+        QCOMPARE(requested.size(), 1);
+        QTRY_VERIFY(panel->isVisible());
+        QTRY_VERIFY(header->geometry().right() < panel->geometry().left());
+        filter->setText("lin");
+        QVERIFY(members->item(0)->isHidden());
+        QVERIFY(!members->item(1)->isHidden());
+        filter->clear();
+        window.resize(900, 600);
+        QTRY_COMPARE(window.width(), 900);
+        QTRY_VERIFY(header->geometry().right() >= panel->geometry().left());
+        if (!previewPath.isEmpty())
+            QVERIFY(window.grab().save(previewPath + ".narrow.png"));
+        QTest::keyClick(filter, Qt::Key_Escape);
+        QTRY_VERIFY(!panel->isVisible());
+        auto *search = window.findChild<QLineEdit *>("conversationSearch");
+        QTest::keyClick(&window, Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY(search->hasFocus());
+        search->setText(QStringLiteral("许知"));
+        QCOMPARE(conversationList->model()->rowCount(), 1);
+        const auto rect = conversationList->visualRect(conversationList->model()->index(0, 0));
+        QTest::mouseClick(conversationList->viewport(), Qt::LeftButton, Qt::NoModifier, rect.center());
+        QCOMPARE(window.selectedConversationId(), peer.id);
+        QVERIFY(!membersButton->isVisible());
+        window.setGroupMembers(group.id, people);
+        QCOMPARE(members->count(), 0);
+        QVERIFY(composer->toPlainText().isEmpty());
+        search->clear();
+        QTest::mouseClick(conversationList->viewport(), Qt::LeftButton, Qt::NoModifier, firstRect.center());
+        QCOMPARE(composer->toPlainText(), QStringLiteral("收到，我先核对一下报告。"));
+        window.groupMembersFailed(group.id);
+        const int beforeRetry = requested.size();
+        membersButton->click();
+        QCOMPARE(requested.size(), beforeRetry + 1);
+        window.resetForAccountChange();
+        QVERIFY(composer->toPlainText().isEmpty());
+        QVERIFY(!composer->isEnabled());
     }
 };
 
