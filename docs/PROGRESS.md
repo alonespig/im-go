@@ -808,3 +808,10 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 使用本机安装的 `build-fluentqt-gui` 技能核对列表、输入和图标规范。继续使用原有窗口与控件，未迁移到 FluentQt 窗口框架。当前版本固定浅色，无独立深色模式或 Mica 效果。
 - 执行 `cmake --build client/qt/build-qt6 -j 4` 成功。在 offscreen 和 Windows 原生平台分别运行 `ctest --test-dir client/qt/build-qt6 --output-on-failure`，两次均为 7/7 通过。使用 `GOIM_LOGIN_PREVIEW_PATH`、`GOIM_REGISTER_PREVIEW_PATH` 和 `GOIM_UI_PREVIEW_PATH` 留存本地 Qt 窗口截图，检查 125% 缩放、1240×760 和 900×600 布局，覆盖注册头像、会话与成员搜索、单聊、群聊、好友申请、联系人、群组、设置和离线空状态。
 - 本次使用本地示例数据和回环测试服务，未对真实服务、MinIO 或跨节点链路做集成验收。
+
+### 服务端项目介绍与数据库设计
+
+- 重排 [服务端文档](SERVER_DESIGN.md) 并更新 README 入口。先介绍功能、部署和代码分层，第 2 节用表关系图、好友申请和会话样例讲解 10 张表，随后再展开消息事务、Outbox、Kafka 与实时推送。群聊预览的待验证项移至第 8 节。
+- 在仓库根目录执行 `python -`，对照 `server/sql/init.sql` 核对 10 张表、图中的 9 个关联和 22 个主键或索引，校验 3 组示例表数据。用 SQLite 内存库对样例消息执行文中的简化统计 SQL，得到 1 条未读。该检查仅验证示例，未执行 MySQL 集成测试。
+- 用 `node --input-type=module` 调用 Mermaid 和 jsdom 检查 5 张流程图和 1 张表关系图的语法与结构，2 段 JSON 和 46 处链接及锚点校验通过。模拟尺寸未覆盖各阅读器的实际排版。
+- 在 `server/` 执行 `go test -count=1 ./...`、`go vet ./...`、`go build ./...` 均通过，未启用外部服务集成用例。本次只修改 Markdown 文档。
