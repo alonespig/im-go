@@ -231,6 +231,16 @@ func (r *Router) Disconnect(ctx context.Context, userID uint64, client *Client) 
 	}
 }
 
+// OwnsConnection 检查当前连接仍持有全局路由，防止漏掉踢线通知的旧连接继续处理业务。
+func (r *Router) OwnsConnection(ctx context.Context, userID, sessionID uint64, client *Client) (bool, error) {
+	route, err := r.store.GetRoute(ctx, strconv.FormatUint(userID, 10))
+	if err != nil || route == nil {
+		return false, err
+	}
+	return route.NodeID == r.nodeID && route.ConnID == client.ConnID() &&
+		route.SessionID == strconv.FormatUint(sessionID, 10), nil
+}
+
 // KickSession 查询用户当前路由；只有 route.session_id 与吊销会话一致时才向目标节点发布踢线。
 func (r *Router) KickSession(ctx context.Context, userID, sessionID uint64) error {
 	userKey := strconv.FormatUint(userID, 10)

@@ -46,10 +46,11 @@ var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{2,31}$`)
 // 等价校验，避免通过响应耗时区分“用户不存在”和“密码错误”。
 const dummyPasswordHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 
-// Principal is the authenticated identity attached to a request.
+// Principal 是认证请求的身份与最晚有效时间。
 type Principal struct {
 	UserID    uint64
 	SessionID uint64
+	ExpiresAt time.Time
 }
 
 // LoginResult is returned by a successful login.
@@ -345,5 +346,9 @@ func (s *AuthService) Authenticate(ctx context.Context, accessToken string) (Pri
 	if user.Status != model.UserStatusActive {
 		return Principal{}, errcode.ErrUserDisabled
 	}
-	return Principal{UserID: claims.UserID, SessionID: claims.SessionID}, nil
+	expiresAt := claims.ExpiresAt
+	if session.ExpiresAt.Before(expiresAt) {
+		expiresAt = session.ExpiresAt
+	}
+	return Principal{UserID: claims.UserID, SessionID: claims.SessionID, ExpiresAt: expiresAt}, nil
 }

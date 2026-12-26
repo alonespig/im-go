@@ -585,6 +585,9 @@ func TestAuthenticateReturnsPrincipalForValidToken(t *testing.T) {
 	if principal.UserID != user.ID || principal.SessionID != claims.SessionID {
 		t.Fatalf("principal = %+v, want user %d session %d", principal, user.ID, claims.SessionID)
 	}
+	if !principal.ExpiresAt.Equal(claims.ExpiresAt) {
+		t.Fatalf("认证有效期应为 JWT 到期时间: got %v want %v", principal.ExpiresAt, claims.ExpiresAt)
+	}
 }
 
 func TestAuthenticateRejectsInvalidTokens(t *testing.T) {

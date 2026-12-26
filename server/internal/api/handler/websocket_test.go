@@ -7,13 +7,17 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
+	goredis "github.com/redis/go-redis/v9"
 
 	"goim/internal/im"
+	redisstore "goim/internal/infrastructure/redis"
 	"goim/internal/model"
 	"goim/internal/repository"
 	"goim/internal/service"
@@ -156,11 +160,131 @@ type wsTokenAuth struct{}
 func (wsTokenAuth) Authenticate(_ context.Context, token string) (service.Principal, error) {
 	switch token {
 	case "alice-token":
-		return service.Principal{UserID: 10, SessionID: 100}, nil
+		return service.Principal{UserID: 10, SessionID: 100, ExpiresAt: time.Now().Add(time.Hour)}, nil
 	case "bob-token":
-		return service.Principal{UserID: 20, SessionID: 200}, nil
+		return service.Principal{UserID: 20, SessionID: 200, ExpiresAt: time.Now().Add(time.Hour)}, nil
 	default:
 		return service.Principal{}, errcode.ErrTokenInvalid
+	}
+}
+
+type wsLifecycleAuth struct {
+	expiresAt time.Time
+	revoked   atomic.Bool
+}
+
+func (a *wsLifecycleAuth) Authenticate(context.Context, string) (service.Principal, error) {
+	if a.revoked.Load() {
+		return service.Principal{}, errcode.ErrSessionRevoked
+	}
+	if !a.expiresAt.After(time.Now()) {
+		return service.Principal{}, errcode.ErrTokenExpired
+	}
+	return service.Principal{UserID: 10, SessionID: 100, ExpiresAt: a.expiresAt}, nil
+}
+
+func startLifecycleTestServer(t *testing.T, auth *wsLifecycleAuth, hub *im.Hub, router *im.Router, interval time.Duration) (*httptest.Server, *wsTestState) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	state := &wsTestState{nextSeq: 1}
+	messages := service.NewMessageService(&wsMessageStore{state}, &wsConversationStore{state}, wsFriendStore{}, wsTransactor{})
+	h := NewWebSocketHandler(hub, auth, messages, "node-test", nil, router)
+	h.authInterval = interval
+	engine := gin.New()
+	engine.GET("/ws", h.Handle)
+	server := httptest.NewServer(engine)
+	t.Cleanup(server.Close)
+	return server, state
+}
+
+func assertConnectionClosed(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("无效连接仍可收到业务消息")
+	} else if timeout, ok := err.(interface{ Timeout() bool }); ok && timeout.Timeout() {
+		t.Fatal("无效连接未在截止时间内关闭")
+	}
+}
+
+func sendLifecycleTestMessage(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	if err := conn.WriteJSON(map[string]any{"v": 1, "type": "message.send", "request_id": "r1", "data": map[string]any{
+		"client_msg_id": "550e8400-e29b-41d4-a716-446655440000", "conversation_id": "1", "msg_type": "text", "content": map[string]any{"text": "test"},
+	}}); err != nil {
+		t.Fatalf("发送测试帧失败: %v", err)
+	}
+}
+
+func assertNoMessageCommitted(t *testing.T, state *wsTestState) {
+	t.Helper()
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if len(state.messages) != 0 || state.outboxCnt != 0 {
+		t.Fatal("无效连接不应写入消息或 Outbox")
+	}
+}
+
+func TestWebSocketClosesIdleConnectionAtExpiry(t *testing.T) {
+	auth := &wsLifecycleAuth{expiresAt: time.Now().Add(500 * time.Millisecond)}
+	server, _ := startLifecycleTestServer(t, auth, im.NewHub(), nil, time.Hour)
+	conn := dialTestWebSocket(t, server.URL, "alice-token")
+	defer conn.Close()
+	_ = readTestFrame(t, conn)
+	assertConnectionClosed(t, conn)
+}
+
+func TestWebSocketRechecksRevokedSessionBeforeWriting(t *testing.T) {
+	auth := &wsLifecycleAuth{expiresAt: time.Now().Add(time.Hour)}
+	server, state := startLifecycleTestServer(t, auth, im.NewHub(), nil, time.Hour)
+	conn := dialTestWebSocket(t, server.URL, "alice-token")
+	defer conn.Close()
+	_ = readTestFrame(t, conn)
+	auth.revoked.Store(true)
+	sendLifecycleTestMessage(t, conn)
+	assertConnectionClosed(t, conn)
+	assertNoMessageCommitted(t, state)
+}
+
+func TestWebSocketClosesRevokedIdleSessionWithoutKick(t *testing.T) {
+	auth := &wsLifecycleAuth{expiresAt: time.Now().Add(time.Hour)}
+	server, _ := startLifecycleTestServer(t, auth, im.NewHub(), nil, 30*time.Millisecond)
+	conn := dialTestWebSocket(t, server.URL, "alice-token")
+	defer conn.Close()
+	_ = readTestFrame(t, conn)
+	auth.revoked.Store(true)
+	assertConnectionClosed(t, conn)
+}
+
+func TestWebSocketRejectsReplacedRouteWithoutKick(t *testing.T) {
+	redisServer := miniredis.RunT(t)
+	rdb := goredis.NewClient(&goredis.Options{Addr: redisServer.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	store := &redisstore.Client{RDB: rdb}
+	hub := im.NewHub()
+	router := im.NewRouter(store, hub, "node-test", "instance-test")
+	ctx, cancel := context.WithCancel(context.Background())
+	if err := router.Start(ctx); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cancel(); router.Wait() })
+	auth := &wsLifecycleAuth{expiresAt: time.Now().Add(time.Hour)}
+	server, state := startLifecycleTestServer(t, auth, hub, router, time.Hour)
+	conn := dialTestWebSocket(t, server.URL, "alice-token")
+	defer conn.Close()
+	_ = readTestFrame(t, conn)
+	// 直接替换权威路由，刻意不发布旧连接踢线通知。
+	if _, err := store.SetRoute(ctx, "10", redisstore.Route{NodeID: "other-node", ConnID: "new-conn", SessionID: "101"}, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	sendLifecycleTestMessage(t, conn)
+	assertConnectionClosed(t, conn)
+	assertNoMessageCommitted(t, state)
+	hub.Wait()
+	route, err := store.GetRoute(ctx, "10")
+	if err != nil || route == nil || route.ConnID != "new-conn" {
+		t.Fatalf("旧连接断开误删新路由: route=%+v err=%v", route, err)
 	}
 }
 

@@ -29,6 +29,8 @@ import (
 const (
 	maxWebSocketMessageBytes = 32 * 1024
 	maxRequestIDLength       = 64
+	connectionAuthInterval   = 30 * time.Second
+	connectionAuthTimeout    = 3 * time.Second
 )
 
 // TokenAuthenticator 验证 WebSocket 握手使用的 access token。
@@ -50,12 +52,14 @@ type WebSocketHandler struct {
 	limiter       SendRateLimiter
 	router        *im.Router
 	upgrader      websocket.Upgrader
+	authInterval  time.Duration
 }
 
 // NewWebSocketHandler 创建实时协议处理器。
 func NewWebSocketHandler(hub *im.Hub, authenticator TokenAuthenticator, messages *service.MessageService, nodeID string, limiter SendRateLimiter, router *im.Router) *WebSocketHandler {
 	return &WebSocketHandler{
 		hub: hub, authenticator: authenticator, messages: messages, nodeID: nodeID, limiter: limiter, router: router,
+		authInterval: connectionAuthInterval,
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
 			WriteBufferSize: 4096,
@@ -111,14 +115,20 @@ func (h *WebSocketHandler) Handle(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	if !principal.ExpiresAt.After(time.Now()) {
+		response.Fail(c, errcode.ErrTokenExpired)
+		return
+	}
 	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
 		return
 	}
 
 	client := im.NewClient(h.hub, principal.UserID, uuid.NewString(), conn)
+	connCtx, cancelConnection := context.WithDeadline(c.Request.Context(), principal.ExpiresAt)
+	defer cancelConnection()
 	if h.router != nil {
-		if err := h.router.Connect(c.Request.Context(), principal.UserID, principal.SessionID, client); err != nil {
+		if err := h.router.Connect(connCtx, principal.UserID, principal.SessionID, client); err != nil {
 			logger.L().Warn("register realtime route failed", zap.String("request_id", c.GetString("request_id")), zap.Error(err))
 			_ = conn.WriteControl(websocket.CloseMessage,
 				websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "route unavailable"),
@@ -133,11 +143,19 @@ func (h *WebSocketHandler) Handle(c *gin.Context) {
 	defer client.Close()
 	if h.router != nil {
 		defer h.router.Disconnect(context.Background(), principal.UserID, client)
-		heartbeatCtx, cancelHeartbeat := context.WithCancel(context.Background())
-		defer cancelHeartbeat()
-		go h.router.RunClientHeartbeat(heartbeatCtx, principal.UserID, client)
+		go h.router.RunClientHeartbeat(connCtx, principal.UserID, client)
 	}
 	go client.WritePump()
+	// 到期时关闭底层连接以唤醒阻塞的读协程；周期复验覆盖空闲连接与漏通知场景。
+	authDone := make(chan struct{})
+	go func() {
+		defer close(authDone)
+		h.monitorConnectionAuth(connCtx, cancelConnection, conn, client, token, principal)
+	}()
+	defer func() {
+		cancelConnection()
+		<-authDone
+	}()
 
 	h.enqueue(client, "auth.ready", "", map[string]any{
 		"uid":         strconv.FormatUint(principal.UserID, 10),
@@ -145,10 +163,48 @@ func (h *WebSocketHandler) Handle(c *gin.Context) {
 		"conn_id":     client.ConnID(),
 		"server_time": time.Now().UTC().Format(time.RFC3339Nano),
 	})
-	h.readLoop(conn, client, principal.UserID)
+	h.readLoop(connCtx, conn, client, token, principal)
 }
 
-func (h *WebSocketHandler) readLoop(conn *websocket.Conn, client *im.Client, userID uint64) {
+func (h *WebSocketHandler) validateConnection(ctx context.Context, client *im.Client, token string, principal service.Principal) bool {
+	checkCtx, cancel := context.WithTimeout(ctx, connectionAuthTimeout)
+	defer cancel()
+	if checkCtx.Err() != nil {
+		return false
+	}
+	current, err := h.authenticator.Authenticate(checkCtx, token)
+	if err != nil || current.UserID != principal.UserID || current.SessionID != principal.SessionID ||
+		!current.ExpiresAt.After(time.Now()) {
+		return false
+	}
+	if h.router != nil {
+		owned, err := h.router.OwnsConnection(checkCtx, principal.UserID, principal.SessionID, client)
+		if err != nil || !owned {
+			return false
+		}
+	}
+	return checkCtx.Err() == nil
+}
+
+func (h *WebSocketHandler) monitorConnectionAuth(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, client *im.Client, token string, principal service.Principal) {
+	ticker := time.NewTicker(h.authInterval)
+	defer ticker.Stop()
+	defer client.Close()
+	defer conn.Close()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if !h.validateConnection(ctx, client, token, principal) {
+				cancel()
+				return
+			}
+		}
+	}
+}
+
+func (h *WebSocketHandler) readLoop(ctx context.Context, conn *websocket.Conn, client *im.Client, token string, principal service.Principal) {
 	conn.SetReadLimit(maxWebSocketMessageBytes)
 	_ = conn.SetReadDeadline(time.Now().Add(65 * time.Second))
 	conn.SetPongHandler(func(string) error {
@@ -171,20 +227,24 @@ func (h *WebSocketHandler) readLoop(conn *websocket.Conn, client *im.Client, use
 			h.writeProtocolError(client, envelope.RequestID, errcode.ErrInvalidParams)
 			continue
 		}
+		// 业务帧逐次复验，防止会话吊销、用户禁用或路由被替换后仍执行写操作。
+		if !h.validateConnection(ctx, client, token, principal) {
+			return
+		}
 		switch envelope.Type {
 		case "message.send":
-			h.handleMessageSend(client, userID, envelope)
+			h.handleMessageSend(ctx, client, principal.UserID, envelope)
 		case "message.delivered":
-			h.handleMessageAck(client, userID, envelope, false)
+			h.handleMessageAck(ctx, client, principal.UserID, envelope, false)
 		case "message.read":
-			h.handleMessageAck(client, userID, envelope, true)
+			h.handleMessageAck(ctx, client, principal.UserID, envelope, true)
 		default:
 			h.writeProtocolError(client, envelope.RequestID, errcode.ErrInvalidParams)
 		}
 	}
 }
 
-func (h *WebSocketHandler) handleMessageAck(client *im.Client, userID uint64, envelope clientEnvelope, read bool) {
+func (h *WebSocketHandler) handleMessageAck(connCtx context.Context, client *im.Client, userID uint64, envelope clientEnvelope, read bool) {
 	var payload messageAckPayload
 	if err := json.Unmarshal(envelope.Data, &payload); err != nil {
 		h.writeProtocolError(client, envelope.RequestID, errcode.ErrInvalidParams.Wrap(err))
@@ -200,7 +260,7 @@ func (h *WebSocketHandler) handleMessageAck(client *im.Client, userID uint64, en
 		h.writeProtocolError(client, envelope.RequestID, errcode.ErrInvalidParams)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(connCtx, 5*time.Second)
 	defer cancel()
 	result, err := h.messages.Ack(ctx, userID, conversationID, throughSeq, read)
 	if err != nil {
@@ -233,9 +293,11 @@ func (h *WebSocketHandler) handleMessageAck(client *im.Client, userID uint64, en
 	}
 }
 
-func (h *WebSocketHandler) handleMessageSend(client *im.Client, userID uint64, envelope clientEnvelope) {
+func (h *WebSocketHandler) handleMessageSend(connCtx context.Context, client *im.Client, userID uint64, envelope clientEnvelope) {
+	ctx, cancel := context.WithTimeout(connCtx, 10*time.Second)
+	defer cancel()
 	if h.limiter != nil {
-		allowed, err := h.limiter.Allow(context.Background(), "im:rate:"+strconv.FormatUint(userID, 10)+":send", 20, time.Second)
+		allowed, err := h.limiter.Allow(ctx, "im:rate:"+strconv.FormatUint(userID, 10)+":send", 20, time.Second)
 		if err != nil {
 			logger.L().Warn("message send rate limiter failed",
 				zap.String("request_id", envelope.RequestID),
@@ -269,8 +331,6 @@ func (h *WebSocketHandler) handleMessageSend(client *im.Client, userID uint64, e
 		h.writeProtocolError(client, envelope.RequestID, errcode.ErrMessagePayload)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	result, err := h.messages.Send(ctx, userID, service.MessageSendInput{
 		ClientMsgID: payload.ClientMsgID, ConversationID: conversationID,
 		MsgType: msgType, Content: payload.Content,

@@ -739,3 +739,12 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - `server/`：`gofmt`、`go test -count=1 ./...` 通过。
 - `.\scripts\build-client.ps1`：Qt 重新配置、编译、部署成功，6/6 测试通过。
 - 重新生成 `runtime/ui-review.png` 人工检查：图片消息无外框、无已读文字，文件卡片无外框；联系人工作区代码已通过编译测试，真实头像上传/读取需在配置实际 MinIO 后做双端界面复验。
+
+## M8 后续 — P0-01 WebSocket 认证生命周期加固
+
+- 认证 Principal 携带 JWT 与 session 两者中较早的到期时间；WebSocket 到期主动关闭，空闲连接每 30 秒复验账号、会话和 Redis 路由，业务帧在处理前再次复验，避免吊销或踢线漏通知后仍发消息/ACK。
+- 消息处理与限流使用连接派生的有界 context；连接结束取消定时复验和心跳，不新增协议类型，也不改变客户端重连和刷新逻辑。
+- 新增真实 loopback WebSocket 回归测试：空闲连接到期、会话吊销后发送、空闲吊销漏通知、全局路由替换漏通知，以及旧连接退出不误删新 route；认证有效期断言同步更新。
+- 实测：`go test -count=1 ./internal/api/handler ./internal/service ./internal/im ./internal/api/middleware`、`go test -count=1 ./...`、`go vet ./...`、`go build -o <临时目录>/goim-p0-review.exe .` 均成功；使用现有 G: MSYS2 映射运行 `go test -race -count=1 ./internal/api/handler ./internal/im ./internal/service` 三包均通过；`git diff --check` 通过。
+- 外部 MySQL/Kafka/Redis/MinIO 集成测试未启用，本次新增路由测试使用隔离 miniredis；后续 P0-02 修复群聊摘要可见边界，P0-03 加固节点租约。
+- 首次暂存因 `.git` 写权限不足失败。后续针对同一工作区重新运行 `go test -count=1 ./...`、`go vet ./...` 与 `git diff --check`，均通过。

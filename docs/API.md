@@ -321,6 +321,8 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 
 Redis 键与频道：`im:route:{uid}`（90s TTL，心跳比较 `conn_id` 后 30s 续租）、`im:node:{node_id}`（90s TTL，`SET NX` 防止同名活跃实例覆盖）、`im:notify:{node_id}`、`im:kick:{node_id}`。新连接替换跨节点旧路由时向旧节点发布 kick；旧连接心跳或退出均用 Lua 比较 `conn_id`，不能删除或续租新路由。登出吊销 session 后仅踢除 `session_id` 匹配的当前实时连接。
 
+WebSocket 连接最晚在当前 JWT 或认证会话到期时关闭；空闲连接每 30 秒复验账号、会话与路由，业务帧处理前立即复验。认证失效、路由不再匹配或无法确认所有权时关闭连接，不再处理新业务帧。客户端沿用原有重连及 HTTP 鉴权失败后的 Token 刷新流程，不引入新协议类型。
+
 Outbox 使用 `SELECT ... FOR UPDATE SKIP LOCKED`（READ COMMITTED）领取，租约 30 秒；发布 attempts=1 起，失败后按 1/2/4/8/16/32/60 秒上限加 0–25% 抖动重试，第 11 次失败保留为 `failed(3)`，发布成功必须同时匹配 `claim_token` 才写 `published(2)`。Kafka 消费者使用同一 group，`FetchMessage` 后仅在数据库查询、Redis 路由与 Pub/Sub 通知成功时手动提交 offset；离线用户没有 route 时直接跳过并由后续同步恢复。
 
 ## 当前错误码补充
