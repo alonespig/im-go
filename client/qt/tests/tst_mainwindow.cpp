@@ -19,7 +19,9 @@
 #include <QTextEdit>
 #include "ui/Theme.h"
 #include <QLabel>
-#include <QTabWidget>
+#include <QFrame>
+#include <QMessageBox>
+#include <QTimer>
 #include <QPainter>
 #include <QTemporaryDir>
 #include <QTcpServer>
@@ -128,6 +130,104 @@ private slots:
         QVERIFY(path.isEmpty());
     }
 
+    void contactsApiActions()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QStringList changes;
+        bool removed = false;
+        connect(&server, &QTcpServer::newConnection, this, [&]() {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&, socket, raw = QByteArray()]() mutable {
+                raw += socket->readAll();
+                const auto start = raw.indexOf("\r\n\r\n");
+                if (start < 0)
+                    return;
+                const auto header = raw.left(start);
+                const auto body = raw.mid(start + 4);
+                const auto length = QRegularExpression("content-length: (\\d+)").match(QString::fromLatin1(header.toLower()));
+                if (body.size() < length.captured(1).toInt())
+                    return;
+                const auto method = header.split(' ').at(0);
+                const auto path = header.split(' ').at(1);
+                const QByteArray friendInfo = R"({"id":"2","username":"lin","nickname":"Lin","avatar_key":"p2","status":1})";
+                const QByteArray ownInfo = R"({"id":"1","username":"alice","nickname":"Alice","status":1})";
+                QByteArray data = "{}";
+                if (method == "GET" && path.startsWith("/api/v1/friends/requests?")) {
+                    const bool sent = path.contains("direction=sent");
+                    QVERIFY(sent || path.contains("direction=received"));
+                    data = R"({"total":1,"items":[{"id":"42","status":0,"requester":)"
+                        + (sent ? ownInfo : friendInfo) + R"(,"target":)" + (sent ? friendInfo : ownInfo) + "}]}";
+                } else if (method == "GET" && path.startsWith("/api/v1/friends?")) {
+                    data = removed ? QByteArray(R"({"total":0,"items":[]})")
+                                   : R"({"total":1,"items":[)" + friendInfo + "]}";
+                } else if (method == "PATCH" && path == "/api/v1/friends/requests/42") {
+                    changes << QJsonDocument::fromJson(body).object().value("action").toString();
+                } else if (method == "DELETE" && path == "/api/v1/friends/2") {
+                    removed = true;
+                    changes << "delete";
+                } else {
+                    QFAIL("通讯录请求路径或方法不符合预期");
+                }
+                const QByteArray response = R"({"code":0,"message":"ok","data":)" + data + "}";
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                              + QByteArray::number(response.size()) + "\r\n\r\n" + response);
+                socket->disconnectFromHost();
+            });
+        });
+        HttpClient http(QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
+        SessionManager session;
+        SocialController social(&http, &session);
+        ContactsDialog contacts(&social);
+        contacts.resize(900, 600);
+        contacts.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&contacts));
+        QString peer;
+        connect(&social, &SocialController::requestsLoaded, this, [&](const QVector<FriendRequestItem> &items) {
+            if (!items.isEmpty())
+                peer = items.first().peer.id;
+        });
+        contacts.refresh();
+        auto *list = contacts.findChild<QListWidget *>("contactList");
+        QTRY_COMPARE(list->count(), 1);
+        QTRY_COMPARE(peer, QStringLiteral("2"));
+        auto *accept = contacts.findChild<QPushButton *>("acceptFriend");
+        QVERIFY(accept && accept->isVisible());
+        accept->click();
+        QTRY_COMPARE(changes, QStringList{"accept"});
+        QTRY_VERIFY(contacts.isEnabled());
+        peer.clear();
+        const auto tabs = contacts.findChildren<QPushButton *>("requestTab");
+        QCOMPARE(tabs.size(), 2);
+        tabs.last()->click();
+        QTRY_COMPARE(peer, QStringLiteral("2"));
+        auto *cancel = contacts.findChild<QPushButton *>("requestAction");
+        QVERIFY(cancel && cancel->text() == QStringLiteral("撤回"));
+        cancel->click();
+        QTRY_COMPARE(changes.size(), 2);
+        QCOMPARE(changes.last(), QStringLiteral("cancel"));
+        QTRY_VERIFY(contacts.isEnabled());
+
+        list->setCurrentRow(0);
+        auto *remove = contacts.findChild<QPushButton *>("deleteFriend");
+        QVERIFY(remove && remove->isVisible());
+        for (auto answer : {QMessageBox::No, QMessageBox::Yes}) {
+            QTimer::singleShot(0, &contacts, [&, answer]() {
+                auto *confirm = contacts.findChild<QMessageBox *>();
+                QVERIFY(confirm);
+                QCOMPARE(confirm->defaultButton(), confirm->button(QMessageBox::No));
+                confirm->button(answer)->click();
+            });
+            remove->click();
+            if (answer == QMessageBox::No) {
+                QVERIFY(contacts.isEnabled());
+                QCOMPARE(list->count(), 1);
+            }
+        }
+        QTRY_COMPARE(list->count(), 0);
+        QCOMPARE(changes, QStringList({"accept", "cancel", "delete"}));
+    }
+
     void rendersContactsGroupsAndSettings()
     {
         const QString path = qEnvironmentVariable("GOIM_UI_PREVIEW_PATH");
@@ -139,28 +239,88 @@ private slots:
         tokens.user.id = QStringLiteral("1");
         session.setSession(tokens);
         SocialController social(&http, &session);
-        ContactsDialog contacts(&social);
-        contacts.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&contacts));
-        auto *tabs = contacts.findChild<QTabWidget *>();
-        QVERIFY(tabs);
-        const QVector<UserProfile> profiles{
-            {"2", "lin", QStringLiteral("林遥"), {}, {}, 1}, {"3", "xu", QStringLiteral("许知"), {}, {}, 1}
+        ConversationModel conversations;
+        MessageModel messages;
+        MainWindow window(&conversations, &messages);
+        ContactsDialog contacts(&social, &window);
+        window.setContactsWorkspace(&contacts);
+        connect(&window, &MainWindow::contactsRequested, &contacts, [&]() {
+            window.showContactsWorkspace();
+            contacts.refresh();
+        });
+        connect(&social, &SocialController::directConversationReady, &window, &MainWindow::openDirectConversation);
+        tokens.user.avatarPath = m_photos.value("1");
+        window.setCurrentUser(tokens.user);
+        window.setConnectionStatus(QStringLiteral("在线"));
+        window.resize(1060, 680);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *nav = window.findChild<QWidget *>("navigation");
+        QVERIFY(nav);
+        const auto buttons = nav->findChildren<QPushButton *>("navButton");
+        QCOMPARE(buttons.size(), 5);
+        buttons.at(1)->click();
+        QVERIFY(contacts.isVisible());
+        auto button = [&contacts](const QString &title) -> QPushButton * {
+            for (auto *candidate : contacts.findChildren<QPushButton *>()) {
+                if (candidate->isVisible() && candidate->text().trimmed() == title)
+                    return candidate;
+            }
+            return nullptr;
         };
+        const auto now = QDateTime::currentDateTime();
+        const QVector<UserProfile> profiles{
+            {"2", "lin", QStringLiteral("林遥"), {}, {}, 1, now.addDays(-15)},
+            {"3", "xu", QStringLiteral("许知"), {}, {}, 1, now.addDays(-8)}
+        };
+        const UserProfile chen{"4", "chen", QStringLiteral("陈默"), {}, {}, 1};
+        const UserProfile zhou{"5", "zhou", QStringLiteral("周宁"), {}, {}, 1};
         social.friendsLoaded(profiles);
-        social.requestsLoaded({{"9", "2", "1", QStringLiteral("林遥"), {}, QStringLiteral("我是研发组的林遥")}});
-        tabs->setCurrentIndex(1);
-        QCOMPARE(tabs->currentWidget()->findChild<QListWidget *>()->count(), 1);
-        if (!path.isEmpty()) {
-            applyPreviewPhotos(contacts);
-            QVERIFY(contacts.grab().save(path + ".requests.png"));
-            for (const auto &user : profiles)
-                contacts.setUserAvatar(user.id, {});
-        }
-        tabs->setCurrentIndex(2);
-        auto *list = tabs->currentWidget()->findChild<QListWidget *>();
+        social.requestsLoaded({{"9", chen, QStringLiteral("你好，我是研发组的陈默。"), 0, now},
+                               {"8", zhou, QStringLiteral("我是周宁，想和你确认一下设计稿。"), 0, now.addSecs(-2400)},
+                               {"7", profiles.first(), QStringLiteral("我是林遥"), 1, now.addDays(-2)}}, 1, 1);
+        applyPreviewPhotos(contacts);
+        QCoreApplication::processEvents();
+        QCOMPARE(contacts.findChildren<QFrame *>("friendRequest").size(), 3);
+        QVERIFY(button("接受") && button("拒绝") && button("我发出的"));
+        if (!path.isEmpty())
+            QVERIFY(window.grab().save(path + ".requests.png"));
+        button("我发出的")->click();
+        social.requestsLoaded({{"6", zhou, QStringLiteral("你好，我是 Alice。"), 0, now}}, 1, 2);
+        applyPreviewPhotos(contacts);
+        QVERIFY(button("撤回") && !button("接受"));
+        QVERIFY(button("下一页") && button("下一页")->isEnabled());
+        QVERIFY(button("添加好友"));
+        button("添加好友")->click();
+        social.usersFound({profiles.first(), chen});
+        auto *results = contacts.findChild<QListWidget *>("userResults");
+        QVERIFY(results);
+        results->setCurrentRow(0);
+        QVERIFY(button("已是好友") && !button("已是好友")->isEnabled());
+        results->setCurrentRow(1);
+        QVERIFY(button("发送申请") && button("发送申请")->isEnabled());
+        applyPreviewPhotos(contacts);
+        QCoreApplication::processEvents();
+        if (!path.isEmpty())
+            QVERIFY(window.grab().save(path + ".add.png"));
+
+        auto *list = contacts.findChild<QListWidget *>("contactList");
+        auto *directory = contacts.findChild<QFrame *>("contactsDirectory");
+        auto *photo = contacts.findChild<QLabel *>("contactPhoto");
+        QVERIFY(list && directory && photo);
+        auto *filter = directory->findChild<QLineEdit *>();
         QCOMPARE(list->count(), 2);
+        QTest::keyClick(&window, Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY(filter->hasFocus());
+        filter->setText("@lin");
+        QVERIFY(!list->item(0)->isHidden() && list->item(1)->isHidden());
+        filter->clear();
+        for (const auto &user : profiles)
+            contacts.setUserAvatar(user.id, {});
         list->setCurrentRow(0);
+        QVERIFY(!photo->isVisible());
+        QCOMPARE(contacts.findChild<QLabel *>("profileName")->text(), QStringLiteral("林遥"));
+        QVERIFY(button("发消息") && button("删除好友"));
         QVERIFY(list->currentItem()->icon().isNull());
         QTemporaryDir dir;
         const auto avatar = dir.filePath(QStringLiteral("photo.png"));
@@ -169,14 +329,43 @@ private slots:
         QVERIFY(sample.save(avatar));
         contacts.setUserAvatar("2", avatar);
         QVERIFY(!list->currentItem()->icon().isNull());
+        QVERIFY(photo->isVisible() && !photo->pixmap().isNull());
         QVERIFY(list->item(1)->icon().isNull());
         contacts.setUserAvatar("2", {});
         QVERIFY(list->currentItem()->icon().isNull());
-        if (!path.isEmpty()) {
-            applyPreviewPhotos(contacts);
-            QVERIFY(contacts.grab().save(path + ".contacts.png"));
-        }
-        contacts.hide();
+        applyPreviewPhotos(contacts);
+        QCoreApplication::processEvents();
+        if (!path.isEmpty())
+            QVERIFY(window.grab().save(path + ".contacts.png"));
+        list->setCurrentRow(1);
+        QCOMPARE(contacts.findChild<QLabel *>("profileId")->text(), QStringLiteral("3"));
+        window.resize(900, 600);
+        QTRY_COMPARE(window.width(), 900);
+        if (!path.isEmpty())
+            QVERIFY(window.grab().save(path + ".contact-narrow.png"));
+        auto *newFriends = contacts.findChild<QPushButton *>("newFriends");
+        newFriends->click();
+        QVERIFY(button("收到的申请")->isChecked());
+        QVERIFY(!photo->isVisible());
+        list->setCurrentRow(0);
+        ConversationSummary direct;
+        direct.id = "18";
+        direct.type = 1;
+        direct.peerId = "2";
+        direct.peerName = "林遥";
+        social.directConversationReady(direct);
+        QCOMPARE(window.selectedConversationId(), direct.id);
+        QVERIFY(!contacts.isVisible());
+        QCOMPARE(conversations.rowCount(), 1);
+        buttons.at(1)->click();
+        social.directConversationReady(direct);
+        QVERIFY(!contacts.isVisible());
+        QCOMPARE(conversations.rowCount(), 1);
+        session.clear();
+        QCOMPARE(list->count(), 0);
+        QVERIFY(photo->pixmap().isNull());
+        window.hide();
+        session.setSession(tokens);
 
         GroupDialog group(&social, &session);
         group.openCreatePage();

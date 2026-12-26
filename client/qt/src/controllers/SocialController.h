@@ -15,7 +15,7 @@ public:
     SocialController(HttpClient *http, SessionManager *session, QObject *parent = nullptr);
 
     void searchUsers(const QString &keyword);
-    void loadIncomingRequests();
+    void loadRequests(bool sent, int page = 1);
     void sendFriendRequest(const QString &targetUserId, const QString &remark);
     void respondFriendRequest(const QString &requestId, const QString &action);
     void loadFriends();
@@ -29,7 +29,15 @@ public:
 
 signals:
     void usersFound(const QVector<UserProfile> &users);
-    void requestsLoaded(const QVector<FriendRequestItem> &requests);
+    void requestsLoaded(const QVector<FriendRequestItem> &requests, int page, int pages);
+    void requestsFailed(const QString &message);
+    void friendsFailed(const QString &message);
+    void searchFailed(const QString &message);
+    void contactActionFailed(const QString &message);
+    void friendRequestSent();
+    void friendRequestChanged();
+    void friendRemoved(const QString &id);
+    void contactsReset();
     void friendsLoaded(const QVector<UserProfile> &friends);
     void directConversationReady(const ConversationSummary &conversation);
     void groupCreated(const ConversationSummary &conversation);
@@ -43,6 +51,9 @@ signals:
 private:
     void loadFriendPage(int page, quint64 generation, QVector<UserProfile> friends);
     quint64 m_friendGeneration = 0;
+    quint64 m_requestGeneration = 0;
+    quint64 m_searchGeneration = 0;
+    quint64 m_accountGeneration = 0;
     HttpClient *m_http;
     SessionManager *m_session;
 };

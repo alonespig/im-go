@@ -16,6 +16,7 @@ UserProfile parseUser(const QJsonObject &object)
     user.nickname = object.value(QStringLiteral("nickname")).toString();
     user.avatarKey = object.value(QStringLiteral("avatar_key")).toString();
     user.status = object.value(QStringLiteral("status")).toInt();
+    user.createdAt = QDateTime::fromString(object.value(QStringLiteral("created_at")).toString(), Qt::ISODateWithMs);
     return user;
 }
 
@@ -47,13 +48,19 @@ SocialController::SocialController(HttpClient *http, SessionManager *session, QO
     , m_session(session)
 {
     connect(session, &SessionManager::sessionChanged, this, [this]() {
-        if (!m_session->isAuthenticated())
+        if (!m_session->isAuthenticated()) {
             ++m_friendGeneration;
+            ++m_requestGeneration;
+            ++m_searchGeneration;
+            ++m_accountGeneration;
+            emit contactsReset();
+        }
     });
 }
 
 void SocialController::searchUsers(const QString &keyword)
 {
+    const auto generation = ++m_searchGeneration;
     const QString trimmed = keyword.trimmed();
     if (trimmed.isEmpty()) {
         emit usersFound({});
@@ -62,7 +69,9 @@ void SocialController::searchUsers(const QString &keyword)
     const QString path = QStringLiteral("/api/v1/users/search?q=%1&page=1&page_size=50")
                              .arg(QString::fromLatin1(QUrl::toPercentEncoding(trimmed)));
     m_http->getJson(path,
-        [this](const QJsonObject &page) {
+        [this, generation](const QJsonObject &page) {
+            if (generation != m_searchGeneration)
+                return;
             QVector<UserProfile> users;
             for (const QJsonValue &value : page.value(QStringLiteral("items")).toArray()) {
                 const UserProfile user = parseUser(value.toObject());
@@ -71,53 +80,77 @@ void SocialController::searchUsers(const QString &keyword)
             }
             emit usersFound(users);
         },
-        [this](int, const QString &message) { emit operationFailed(message); });
+        [this, generation](int, const QString &message) {
+            if (generation == m_searchGeneration)
+                emit searchFailed(message);
+        });
 }
 
-void SocialController::loadIncomingRequests()
+void SocialController::loadRequests(bool sent, int page)
 {
-    m_http->getJson(QStringLiteral("/api/v1/friends/requests?direction=received&status=0&page=1&page_size=100"),
-        [this](const QJsonObject &page) {
+    const auto generation = ++m_requestGeneration;
+    const auto path = QStringLiteral("/api/v1/friends/requests?direction=%1&page=%2&page_size=20")
+                          .arg(sent ? QStringLiteral("sent") : QStringLiteral("received")).arg(page);
+    m_http->getJson(path,
+        [this, generation, sent, page](const QJsonObject &result) {
+            if (generation != m_requestGeneration)
+                return;
             QVector<FriendRequestItem> requests;
-            for (const QJsonValue &value : page.value(QStringLiteral("items")).toArray()) {
+            for (const QJsonValue &value : result.value(QStringLiteral("items")).toArray()) {
                 const QJsonObject object = value.toObject();
                 FriendRequestItem item;
                 item.id = object.value(QStringLiteral("id")).toString();
-                item.requesterId = object.value(QStringLiteral("requester_id")).toString();
-                item.targetId = object.value(QStringLiteral("target_id")).toString();
+                item.peer = parseUser(object.value(sent ? QStringLiteral("target") : QStringLiteral("requester")).toObject());
+                if (item.peer.id.isEmpty())
+                    item.peer.id = object.value(sent ? QStringLiteral("target_id") : QStringLiteral("requester_id")).toString();
                 item.remark = object.value(QStringLiteral("remark")).toString();
                 item.status = object.value(QStringLiteral("status")).toInt();
-                const QJsonObject requester = object.value(QStringLiteral("requester")).toObject();
-                item.requesterAvatarKey = requester.value(QStringLiteral("avatar_key")).toString();
-                item.requesterName = requester.value(QStringLiteral("nickname")).toString();
-                if (item.requesterName.isEmpty())
-                    item.requesterName = requester.value(QStringLiteral("username")).toString();
+                item.createdAt = QDateTime::fromString(object.value(QStringLiteral("created_at")).toString(), Qt::ISODateWithMs);
                 requests.append(item);
             }
-            emit requestsLoaded(requests);
+            const int total = result.value(QStringLiteral("total")).toInt();
+            emit requestsLoaded(requests, page, qMax(1, (total + 19) / 20));
         },
-        [this](int, const QString &message) { emit operationFailed(message); });
+        [this, generation](int, const QString &message) {
+            if (generation == m_requestGeneration)
+                emit requestsFailed(message);
+        });
 }
 
 void SocialController::sendFriendRequest(const QString &targetUserId, const QString &remark)
 {
+    const auto account = m_accountGeneration;
     m_http->postJson(QStringLiteral("/api/v1/friends/requests"),
         QJsonObject{{QStringLiteral("target_user_id"), targetUserId}, {QStringLiteral("remark"), remark}},
-        [this](const QJsonObject &) { emit operationSucceeded(QStringLiteral("好友申请已发送")); },
-        [this](int, const QString &message) { emit operationFailed(message); });
+        [this, account](const QJsonObject &) {
+            if (account != m_accountGeneration)
+                return;
+            emit friendRequestSent();
+            emit operationSucceeded(QStringLiteral("好友申请已发送"));
+        },
+        [this, account](int, const QString &message) {
+            if (account == m_accountGeneration)
+                emit contactActionFailed(message);
+        });
 }
 
 void SocialController::respondFriendRequest(const QString &requestId, const QString &action)
 {
+    const auto account = m_accountGeneration;
     m_http->patchJson(QStringLiteral("/api/v1/friends/requests/%1").arg(requestId),
         QJsonObject{{QStringLiteral("action"), action}},
-        [this, action](const QJsonObject &) {
-            emit operationSucceeded(action == QStringLiteral("accept") ? QStringLiteral("已接受好友申请")
-                                                                        : QStringLiteral("已处理好友申请"));
-            loadIncomingRequests();
-            loadFriends();
+        [this, account, action](const QJsonObject &) {
+            if (account != m_accountGeneration)
+                return;
+            emit friendRequestChanged();
+            emit operationSucceeded(QStringLiteral("已处理好友申请"));
+            if (action == QStringLiteral("accept"))
+                loadFriends();
         },
-        [this](int, const QString &message) { emit operationFailed(message); });
+        [this, account](int, const QString &message) {
+            if (account == m_accountGeneration)
+                emit contactActionFailed(message);
+        });
 }
 
 void SocialController::loadFriends()
@@ -141,27 +174,48 @@ void SocialController::loadFriendPage(int number, quint64 generation, QVector<Us
             emit friendsLoaded(friends);
         },
         [this, generation](int, const QString &message) {
-            if (generation == m_friendGeneration)
+            if (generation == m_friendGeneration) {
+                emit friendsFailed(message);
                 emit operationFailed(message);
+            }
         });
 }
 
 void SocialController::removeFriend(const QString &friendId)
 {
+    const auto account = m_accountGeneration;
     m_http->deleteJson(QStringLiteral("/api/v1/friends/%1").arg(friendId),
-        [this](const QJsonObject &) {
+        [this, account, friendId](const QJsonObject &) {
+            if (account != m_accountGeneration)
+                return;
+            emit friendRemoved(friendId);
             emit operationSucceeded(QStringLiteral("已删除好友"));
             loadFriends();
         },
-        [this](int, const QString &message) { emit operationFailed(message); });
+        [this, account](int, const QString &message) {
+            if (account == m_accountGeneration)
+                emit contactActionFailed(message);
+        });
 }
 
 void SocialController::startDirectConversation(const QString &peerId)
 {
+    const auto account = m_accountGeneration;
     m_http->postJson(QStringLiteral("/api/v1/conversations/direct"),
         QJsonObject{{QStringLiteral("peer_user_id"), peerId}},
-        [this](const QJsonObject &data) { emit directConversationReady(parseConversation(data)); },
-        [this](int, const QString &message) { emit operationFailed(message); });
+        [this, account](const QJsonObject &data) {
+            if (account != m_accountGeneration)
+                return;
+            const auto summary = parseConversation(data);
+            if (summary.id.isEmpty())
+                emit contactActionFailed(QStringLiteral("打开会话失败，请重试"));
+            else
+                emit directConversationReady(summary);
+        },
+        [this, account](int, const QString &message) {
+            if (account == m_accountGeneration)
+                emit contactActionFailed(message);
+        });
 }
 
 void SocialController::createGroup(const QString &name, const QStringList &memberIds)

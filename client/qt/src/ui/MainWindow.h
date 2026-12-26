@@ -46,6 +46,7 @@ public:
     void resetForAccountChange();
     void setContactsWorkspace(QWidget *workspace);
     void showContactsWorkspace();
+    void openDirectConversation(const ConversationSummary &conversation);
     void showConversationWorkspace();
 
 signals:

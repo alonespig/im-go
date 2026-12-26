@@ -341,8 +341,8 @@ int main(int argc, char *argv[])
                              acknowledgeConversation(mainWindow.selectedConversationId(), true);
                      });
     QObject::connect(&mainWindow, &MainWindow::contactsRequested, &contactsDialog, [&]() {
-        contactsDialog.refresh();
         mainWindow.showContactsWorkspace();
+        contactsDialog.refresh();
     });
     QObject::connect(&mainWindow, &MainWindow::groupsRequested, &groupDialog, [&]() {
         groupDialog.openCreatePage();
@@ -366,7 +366,7 @@ int main(int argc, char *argv[])
     QObject::connect(&social, &SocialController::requestsLoaded, &avatars,
                      [&](const QVector<FriendRequestItem> &requests) {
                          for (const auto &request : requests)
-                             avatars.requestProfile(request.requesterId, request.requesterAvatarKey);
+                             avatars.requestProfile(request.peer.id, request.peer.avatarKey);
                      });
     QObject::connect(&social, &SocialController::groupMembersFailed, &mainWindow, &MainWindow::groupMembersFailed);
     QObject::connect(&mainWindow, &MainWindow::groupMembersRequested, &groupDialog, [&](const QString &conversationId) {
@@ -400,8 +400,9 @@ int main(int argc, char *argv[])
         sync.syncPeriodically();
     });
     QObject::connect(&social, &SocialController::directConversationReady, &mainWindow,
-                     [&](const ConversationSummary &) {
-                         mainWindow.showConversationWorkspace();
+                     [&](const ConversationSummary &conversation) {
+                         mainWindow.openDirectConversation(conversation);
+                         avatars.requestProfile(conversation.peerId, conversation.peerAvatarKey);
                      });
     QObject::connect(&social, &SocialController::groupCreated, &sync, [&](const ConversationSummary &) {
         sync.syncPeriodically();

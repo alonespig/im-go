@@ -26,6 +26,7 @@ public:
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
     void replace(const QVector<ConversationSummary> &conversations);
+    void ensureConversation(const ConversationSummary &conversation);
     void clear();
     void updatePreview(const QString &conversationId, const QString &preview,
                        const QDateTime &time, quint64 unreadIncrement = 0,

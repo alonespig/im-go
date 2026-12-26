@@ -44,12 +44,23 @@ inline QPixmap pixmap(int size, const QString &path)
     return result;
 }
 
+// 保留原始头像颜色，避免系统样式给已选行的图片再覆盖一层高亮色。
+inline QIcon listIcon(int size, const QString &path)
+{
+    const auto image = pixmap(size, path);
+    if (image.isNull())
+        return {};
+    QIcon icon(image);
+    icon.addPixmap(image, QIcon::Selected);
+    return icon;
+}
+
 inline void updateList(QListWidget *list, const QString &id, const QString &path, int role = Qt::UserRole)
 {
     for (int i = 0; i < list->count(); ++i) {
         auto *item = list->item(i);
         if (item->data(role).toString() == id)
-            item->setIcon(QIcon(pixmap(list->iconSize().width(), path)));
+            item->setIcon(listIcon(list->iconSize().width(), path));
     }
 }
 }

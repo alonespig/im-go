@@ -94,6 +94,20 @@ MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages,
     updateEmptyState();
 }
 
+void MainWindow::openDirectConversation(const ConversationSummary &conversation)
+{
+    if (conversation.id.isEmpty())
+        return;
+    m_search->clear();
+    m_conversations->ensureConversation(conversation);
+    const auto source = m_conversations->index(m_conversations->rowOf(conversation.id), 0);
+    const auto index = m_conversationFilter->mapFromSource(source);
+    showConversationWorkspace();
+    m_conversationList->setCurrentIndex(index);
+    m_conversationList->scrollTo(index);
+    showConversation(index);
+}
+
 void MainWindow::showConversation(const QModelIndex &index)
 {
     if (!index.isValid())
@@ -237,6 +251,10 @@ QWidget *MainWindow::createConversationPane()
     search->addAction(Theme::icon(QStringLiteral("search_20_regular"), 20, Theme::secondary), QLineEdit::LeadingPosition);
     auto *shortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+K")), this);
     connect(shortcut, &QShortcut::activated, this, [this]() {
+        if (m_contactsWorkspace && m_contactsWorkspace->isVisible()) {
+            m_contactsWorkspace->setFocus(Qt::ShortcutFocusReason);
+            return;
+        }
         showConversationWorkspace();
         m_search->setFocus();
         m_search->selectAll();

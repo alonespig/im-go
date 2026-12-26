@@ -180,6 +180,73 @@ QListWidget#members, QListView#conversationList, QListView#messageList {
 }
 QListWidget#members::item { padding: 6px 0; }
 
+QFrame#contactsDetail { background: palette(base); }
+QFrame#contactsDirectory {
+    background: #F5F7FA;
+    border-right: 1px solid palette(mid);
+}
+QWidget#contactsWorkspace QSplitter::handle { background: palette(mid); width: 1px; }
+QFrame#contactsDirectory QLineEdit#conversationSearch {
+    background: palette(base);
+    border: 1px solid palette(mid);
+}
+QFrame#contactsDirectory QLineEdit#conversationSearch:focus { border-color: palette(highlight); }
+QPushButton#newFriends {
+    text-align: left;
+    padding: 0 12px;
+    min-height: 46px;
+    font-size: 14px;
+    background: transparent;
+    border: 1px solid transparent;
+}
+QPushButton#newFriends:hover { background: #EAEFF6; }
+QPushButton#newFriends:checked { background: @selection; color: palette(highlight); font-weight: 600; }
+QPushButton#newFriends:focus, QToolButton#directoryTitle:focus { border: 1px solid #91B4EC; }
+QToolButton#directoryTitle {
+    border: 1px solid transparent;
+    background: transparent;
+    color: @secondary;
+    padding: 3px 4px;
+    font-size: 12px;
+}
+QToolButton#directoryTitle:hover { color: palette(highlight); }
+QListWidget#contactList, QListWidget#userResults {
+    background: transparent;
+    border: none;
+    outline: none;
+    font-size: 14px;
+}
+QListWidget#contactList::item, QListWidget#userResults::item {
+    padding: 0 10px;
+    border-radius: 4px;
+}
+QListWidget#contactList::item:hover, QListWidget#userResults::item:hover { background: #EAEFF6; }
+QListWidget#contactList::item:selected, QListWidget#userResults::item:selected { background: #DFEBFF; }
+QFrame#contactsHeader { background: palette(base); border-bottom: 1px solid palette(mid); min-height: 65px; }
+QPushButton#requestTab {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    color: @secondary;
+    padding: 0 3px;
+    min-height: 40px;
+}
+QPushButton#requestTab:checked { color: palette(highlight); border-bottom-color: palette(highlight); font-weight: 600; }
+QPushButton#requestTab:hover, QPushButton#requestTab:focus { background: palette(alternate-base); }
+QScrollArea#requestList, QWidget#requestBody { border: none; background: palette(base); }
+QFrame#friendRequest { background: palette(base); border-bottom: 1px solid #ECF0F5; }
+QLabel#requestName { font-size: 14px; font-weight: 600; }
+QLabel#requestRemark, QLabel#profileField { color: @secondary; }
+QPushButton#acceptFriend { border: 1px solid transparent; color: palette(highlight); background: @selection; }
+QPushButton#acceptFriend:hover, QPushButton#acceptFriend:focus { border-color: palette(highlight); }
+QPushButton#requestAction { color: @secondary; }
+QLabel#profileName { font-size: 22px; font-weight: 600; }
+QLabel#profileUsername { color: @secondary; font-size: 14px; }
+QFrame#profileLine { background: palette(mid); }
+QPushButton#deleteFriend { color: @error; min-height: 34px; }
+QPushButton#deleteFriend:hover { background: #FFF1F2; border-color: #E9AAB1; }
+
 QDialog#groupDialog { background: palette(base); }
 QFrame#friendColumn { background: palette(base); border-right: 1px solid palette(mid); }
 QDialog#groupDialog QListWidget { border: none; padding: 0; }

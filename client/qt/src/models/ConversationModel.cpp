@@ -131,6 +131,16 @@ void ConversationModel::replace(const QVector<ConversationSummary> &conversation
     }
 }
 
+// 新建单聊先加入列表，已有会话保留本地摘要和未读数，后续由同步结果更新。
+void ConversationModel::ensureConversation(const ConversationSummary &conversation)
+{
+    if (conversation.id.isEmpty() || rowOf(conversation.id) >= 0)
+        return;
+    beginInsertRows({}, 0, 0);
+    m_conversations.prepend(conversation);
+    endInsertRows();
+}
+
 void ConversationModel::clear()
 {
     if (m_conversations.isEmpty())

@@ -11,6 +11,7 @@ struct UserProfile {
     QString avatarKey;
     QString avatarPath;
     int status = 0;
+    QDateTime createdAt;
 };
 
 struct SessionTokens {
@@ -88,13 +89,10 @@ struct ChatMessage {
 
 struct FriendRequestItem {
     QString id;
-    QString requesterId;
-    QString targetId;
-    QString requesterName;
-    QString targetName;
+    UserProfile peer;
     QString remark;
     int status = 0;
-    QString requesterAvatarKey;
+    QDateTime createdAt;
 };
 
 struct GroupMemberItem {

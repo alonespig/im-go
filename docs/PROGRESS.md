@@ -847,3 +847,9 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 窗口测试支持从本机照片目录按测试用户 ID 加载头像，并修正示例会话里重复的好友 ID。建群左右列表、邀请、群管理、联系人和聊天窗口使用一致的照片。正式客户端、用户账号和存储未改动。
 - 在仓库根目录执行 `cmake --build client/qt/build-avatar --target goim_client_window_tests -j 4` 成功。指定 `GOIM_UI_AVATAR_DIR` 和 `GOIM_UI_PREVIEW_PATH` 运行 `goim_client_window_tests.exe`，5 项通过，已查看实际窗口截图。使用 [Unsplash](https://unsplash.com/license) 示例照片，仅存于忽略的 runtime 目录。
 - 不指定测试照片执行 `ctest --test-dir client/qt/build-avatar --output-on-failure`，7/7 通过。未连接真实服务。
+
+## 通讯录与好友申请分栏
+
+- 左侧第二个入口保留主窗口导航，中栏提供本地搜索、“新的朋友”和可折叠的联系人列表。右栏按选择显示申请、查找添加或好友资料。头像沿用账号图片；接受、拒绝、撤回使用现有接口，收到和发出的申请按方向取对方资料，每页 20 条。删除默认取消，确认后保留原会话历史。发消息会打开对应单聊。
+- `cmake --build client/qt/build-avatar -j 4` 构建通过。最初新增的模型函数位置错误，移出匿名命名空间后重新构建。使用测试照片运行 `goim_client_window_tests.exe`，6 项通过，查看了原生 Windows 主窗口申请、添加、详情及 900×600 窄窗截图。修正选中头像偏色和搜索结果上方留白。
+- `ctest --test-dir client/qt/build-avatar --output-on-failure` 7/7 通过。通过本机 HTTP 测试服务验证申请方向、接受与撤回、删除确认和取消。未对真实账号执行申请或删除，未复测分布式服务。
