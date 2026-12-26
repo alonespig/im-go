@@ -266,11 +266,18 @@ void SocialController::startDirectConversation(const QString &peerId)
 
 void SocialController::createGroup(const QString &name, const QStringList &memberIds)
 {
+    const auto account = m_accountGeneration;
     m_http->postJson(QStringLiteral("/api/v1/conversations/group"),
         QJsonObject{{QStringLiteral("name"), name},
                     {QStringLiteral("member_ids"), QJsonArray::fromStringList(memberIds)}},
-        [this](const QJsonObject &data) { emit groupCreated(parseConversation(data)); },
-        [this](int, const QString &message) { emit operationFailed(message); });
+        [this, account](const QJsonObject &data) {
+            if (account == m_accountGeneration)
+                emit groupCreated(parseConversation(data));
+        },
+        [this, account](int, const QString &message) {
+            if (account == m_accountGeneration)
+                emit operationFailed(message);
+        });
 }
 
 void SocialController::syncGroupAvatars(const QVector<ConversationSummary> &items)

@@ -564,6 +564,143 @@ private slots:
             QVERIFY(settings.grab().save(path + ".settings.png"));
     }
 
+    void browsesJoinedGroups()
+    {
+        ConversationModel conversations;
+        MessageModel messages;
+        MainWindow window(&conversations, &messages);
+        QSignalSpy create(&window, &MainWindow::createGroupRequested);
+        QSignalSpy manage(&window, &MainWindow::groupMembersRequested);
+        QSignalSpy requests(&window, &MainWindow::memberListRequested);
+        QSignalSpy chat(&window, &MainWindow::conversationSelected);
+        window.resize(1060, 680);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *nav = window.findChild<QWidget *>("navigation");
+        const auto buttons = nav->findChildren<QPushButton *>("navButton");
+        auto *directory = window.findChild<QWidget *>("groupDirectory");
+        auto *list = window.findChild<QListView *>("groupList");
+        auto *members = window.findChild<QListWidget *>("directoryMembers");
+        auto *add = window.findChild<QPushButton *>("createGroup");
+        QVERIFY(directory && list && members && add);
+        auto *filter = directory->findChild<QLineEdit *>("conversationSearch");
+        auto *name = directory->findChild<QLabel *>("profileName");
+        auto *empty = directory->findChild<QLabel *>("emptyState");
+        auto *send = directory->findChild<QPushButton *>("primaryButton");
+        auto *retry = directory->findChild<QPushButton *>("linkButton");
+        QVERIFY(filter && name && empty && send && retry);
+        buttons.at(2)->click();
+        QVERIFY(buttons.at(2)->isChecked() && list->isVisible() && add->isVisible());
+        QVERIFY(empty->isVisible() && !send->isVisible());
+        QCOMPARE(create.size(), 0);
+        add->click();
+        QCOMPARE(create.size(), 1);
+
+        ConversationSummary group;
+        group.type = 2;
+        group.id = "81";
+        group.name = QStringLiteral("研发讨论");
+        group.unreadCount = 3;
+        group.lastMessageAt = QDateTime::currentDateTime();
+        ConversationSummary second = group;
+        second.id = "82";
+        second.name = QStringLiteral("设计协作");
+        second.lastMessageAt = group.lastMessageAt.addSecs(-60);
+        ConversationSummary direct = group;
+        direct.id = "83";
+        direct.type = 1;
+        direct.peerName = group.name;
+        window.setConversations({direct, group, second});
+        QCOMPARE(list->model()->rowCount(), 2);
+        QTRY_COMPARE(name->text(), group.name);
+        QVERIFY(!requests.isEmpty());
+        QCOMPARE(requests.last().first().toString(), group.id);
+        QCOMPARE(chat.size(), 0);
+        QVERIFY(!window.isConversationVisiblyActive());
+        QCOMPARE(list->currentIndex().data(ConversationModel::UnreadRole).toInt(), 3);
+        window.groupMembersFailed(group.id);
+        QVERIFY(retry->isVisible());
+        const int before = requests.size();
+        retry->click();
+        QCOMPARE(requests.size(), before + 1);
+        const QVector<GroupMemberItem> people{
+            {"1", "alice", "Alice", 2, "0"}, {"2", "lin", QStringLiteral("林遥"), 0, "0"},
+            {"3", "xu", QStringLiteral("许知"), 0, "0"}, {"4", "chen", QStringLiteral("陈默"), 1, "0"},
+            {"5", "zhou", QStringLiteral("周宁"), 0, "0"}};
+        window.setGroupMembers(group.id, people);
+        window.setGroupMembers(second.id, {});
+        QCOMPARE(members->count(), 5);
+        conversations.setGroupAvatarMembers(group.id, {"1", "2", "3", "4"});
+        conversations.setGroupAvatarMembers(second.id, {"5", "3", "2"});
+        window.setCurrentUserAvatar(m_photos.value("1"));
+        window.setConnectionStatus(QStringLiteral("在线"));
+        for (auto it = m_photos.cbegin(); it != m_photos.cend(); ++it) {
+            window.setMemberAvatar(it.key(), it.value());
+            conversations.updateUserAvatar(it.key(), it.value());
+        }
+        QCoreApplication::processEvents();
+        if (!m_photos.isEmpty()) {
+            QVERIFY(!members->item(0)->icon().isNull());
+            QVERIFY(!directory->findChild<QLabel *>("groupPhoto")->pixmap().isNull());
+        }
+        const auto path = qEnvironmentVariable("GOIM_UI_PREVIEW_PATH");
+        if (!path.isEmpty())
+            QVERIFY(window.grab().save(path + ".directory.png"));
+        QTest::keyClick(&window, Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY(filter->hasFocus());
+        filter->setText(QStringLiteral("无匹配"));
+        QCOMPARE(list->model()->rowCount(), 0);
+        QVERIFY(empty->isVisible() && !send->isVisible());
+        filter->setText(QStringLiteral("设计"));
+        QCOMPARE(list->model()->rowCount(), 1);
+        QCOMPARE(name->text(), second.name);
+        QCOMPARE(members->count(), 0);
+        window.setGroupMembers(group.id, people);
+        QCOMPARE(members->count(), 0);
+        for (auto *button : directory->findChildren<QPushButton *>()) {
+            if (button->text() == QStringLiteral("管理群聊"))
+                button->click();
+        }
+        QCOMPARE(manage.size(), 1);
+        QCOMPARE(manage.first().first().toString(), second.id);
+        send->click();
+        QCOMPARE(window.selectedConversationId(), second.id);
+        QVERIFY(buttons.first()->isChecked() && !directory->isVisible());
+        buttons.at(2)->click();
+        QCOMPARE(name->text(), second.name);
+        send->click();
+        QCOMPARE(chat.size(), 2);
+        buttons.at(2)->click();
+        ConversationSummary created = group;
+        created.id = "84";
+        created.name = QStringLiteral("刚创建的群");
+        window.showCreatedGroup(created);
+        QCOMPARE(list->model()->rowCount(), 3);
+        QCOMPARE(name->text(), created.name);
+        QVERIFY(filter->text().isEmpty());
+        window.setConversations({direct, second, group});
+        QCOMPARE(list->model()->rowCount(), 2);
+        QVERIFY(name->text() != created.name);
+        window.resize(900, 600);
+        QCoreApplication::processEvents();
+        QVERIFY(send->isVisible() && add->isVisible());
+        QCOMPARE(window.width(), 900);
+        const auto selected = list->currentIndex().data(ConversationModel::ConversationIdRole).toString();
+        window.setGroupMembers(selected, people);
+        for (auto it = m_photos.cbegin(); it != m_photos.cend(); ++it)
+            window.setMemberAvatar(it.key(), it.value());
+        QCoreApplication::processEvents();
+        if (!path.isEmpty())
+            QVERIFY(window.grab().save(path + ".directory-narrow.png"));
+        window.setConversations({direct});
+        QCOMPARE(list->model()->rowCount(), 0);
+        QVERIFY(empty->isVisible());
+        window.resetForAccountChange();
+        QVERIFY(!directory->isVisible());
+        QVERIFY(name->text().isEmpty());
+        QCOMPARE(create.size(), 1);
+    }
+
     void rendersPopulatedMainWindowAndConversationSearch()
     {
         ConversationModel conversations;
@@ -773,7 +910,10 @@ private slots:
             QVERIFY(window.grab().save(previewPath + ".narrow.png"));
         QTest::keyClick(filter, Qt::Key_Escape);
         QTRY_VERIFY(!panel->isVisible());
-        auto *search = window.findChild<QLineEdit *>("conversationSearch");
+        auto *pane = window.findChild<QWidget *>("conversationPane");
+        QVERIFY(pane);
+        auto *search = pane->findChild<QLineEdit *>("conversationSearch");
+        QVERIFY(search && search->isVisible());
         QTest::keyClick(&window, Qt::Key_K, Qt::ControlModifier);
         QTRY_VERIFY(search->hasFocus());
         search->setText(QStringLiteral("时间合适吗"));

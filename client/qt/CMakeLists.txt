@@ -62,6 +62,8 @@ set(GOIM_CLIENT_SOURCES
     src/ui/ImagePreviewDialog.h
     src/ui/ImagePreviewDialog.cpp
     src/ui/GroupDialog.h
+    src/ui/GroupDirectory.h
+    src/ui/GroupDirectory.cpp
     src/ui/GroupDialog.cpp
     src/ui/LoginWindow.h
     src/ui/LoginWindow.cpp
@@ -162,6 +164,8 @@ if (TARGET Qt6::Test)
         src/controllers/SocialController.cpp
         src/managers/SessionManager.cpp
         src/ui/ContactsDialog.cpp
+        src/ui/GroupDirectory.h
+        src/ui/GroupDirectory.cpp
         src/ui/GroupDialog.cpp
         src/protocol/Protocol.h
         src/protocol/Protocol.cpp

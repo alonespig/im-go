@@ -1,5 +1,6 @@
 #include "ui/MainWindow.h"
 #include "ui/RequestBadge.h"
+#include "ui/GroupDirectory.h"
 #include "ui/Avatar.h"
 #include "ui/Theme.h"
 
@@ -63,6 +64,12 @@ MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages,
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({294, 760});
     m_contentStack->addWidget(splitter);
+    m_groupDirectory = new GroupDirectory(m_conversations);
+    m_contentStack->addWidget(m_groupDirectory);
+    connect(m_groupDirectory, &GroupDirectory::createRequested, this, &MainWindow::createGroupRequested);
+    connect(m_groupDirectory, &GroupDirectory::chatRequested, this, &MainWindow::openConversationById);
+    connect(m_groupDirectory, &GroupDirectory::manageRequested, this, &MainWindow::groupMembersRequested);
+    connect(m_groupDirectory, &GroupDirectory::membersRequested, this, &MainWindow::memberListRequested);
     root->addWidget(m_contentStack, 1);
 
     setCentralWidget(central);
@@ -99,14 +106,34 @@ void MainWindow::openDirectConversation(const ConversationSummary &conversation)
 {
     if (conversation.id.isEmpty())
         return;
-    m_search->clear();
     m_conversations->ensureConversation(conversation);
-    const auto source = m_conversations->index(m_conversations->rowOf(conversation.id), 0);
+    openConversationById(conversation.id);
+}
+
+void MainWindow::showCreatedGroup(const ConversationSummary &group)
+{
+    if (group.type != 2 || group.id.isEmpty())
+        return;
+    m_conversations->ensureConversation(group);
+    m_groupDirectory->selectGroup(group.id);
+}
+
+void MainWindow::openConversationById(const QString &id)
+{
+    const int row = m_conversations->rowOf(id);
+    if (row < 0)
+        return;
+    m_search->clear();
+    const auto source = m_conversations->index(row, 0);
     const auto index = m_conversationFilter->mapFromSource(source);
     showConversationWorkspace();
     m_conversationList->setCurrentIndex(index);
     m_conversationList->scrollTo(index);
+    const bool resuming = id == m_selectedConversationId;
     showConversation(index);
+    // 从资料页重新进入同一会话时，也需同步离开聊天页期间累积的未读消息。
+    if (resuming)
+        emit conversationSelected(id);
 }
 
 void MainWindow::showConversation(const QModelIndex &index)
@@ -158,7 +185,9 @@ QPushButton *MainWindow::createNavButton(const QString &text, const QString &gly
     button->setAccessibleName(text);
     QIcon icon = Theme::icon(glyph + QStringLiteral("_24_regular"), 24);
     if (selectable) {
-        icon.addPixmap(Theme::glyph(glyph + QStringLiteral("_24_filled"), Theme::accent, 24),
+        const auto active = glyph == QStringLiteral("people_team") ? QStringLiteral("_24_regular")
+                                                                   : QStringLiteral("_24_filled");
+        icon.addPixmap(Theme::glyph(glyph + active, Theme::accent, 24),
                        QIcon::Normal, QIcon::On);
     }
     button->setIcon(icon);
@@ -189,7 +218,7 @@ QWidget *MainWindow::createNavigation()
     m_messagesNav = createNavButton(QStringLiteral("消息"), QStringLiteral("chat"), true);
     m_contactsNav = createNavButton(QStringLiteral("联系人"), QStringLiteral("contact_card"), true);
     m_requestBadge = new RequestBadge(m_contactsNav, Qt::AlignTop);
-    auto *groups = createNavButton(QStringLiteral("发起群聊"), QStringLiteral("people_team"));
+    auto *groups = createNavButton(QStringLiteral("群聊"), QStringLiteral("people_team"), true);
     group->addButton(m_messagesNav, 0);
     group->addButton(m_contactsNav, 1);
     group->addButton(groups, 2);
@@ -201,8 +230,10 @@ QWidget *MainWindow::createNavigation()
             showConversationWorkspace();
         else if (id == 1)
             emit contactsRequested();
-        else if (id == 2)
+        else if (id == 2) {
+            m_contentStack->setCurrentWidget(m_groupDirectory);
             emit groupsRequested();
+        }
     });
     layout->addStretch();
 
@@ -253,6 +284,10 @@ QWidget *MainWindow::createConversationPane()
     search->addAction(Theme::icon(QStringLiteral("search_20_regular"), 20, Theme::secondary), QLineEdit::LeadingPosition);
     auto *shortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+K")), this);
     connect(shortcut, &QShortcut::activated, this, [this]() {
+        if (m_groupDirectory->isVisible()) {
+            m_groupDirectory->setFocus(Qt::ShortcutFocusReason);
+            return;
+        }
         if (m_contactsWorkspace && m_contactsWorkspace->isVisible()) {
             m_contactsWorkspace->setFocus(Qt::ShortcutFocusReason);
             return;
@@ -586,6 +621,7 @@ void MainWindow::positionMemberPanel()
 
 void MainWindow::setGroupMembers(const QString &conversationId, const QVector<GroupMemberItem> &members)
 {
+    m_groupDirectory->setMembers(conversationId, members);
     if (conversationId != m_selectedConversationId || m_selectedConversationType != 2)
         return;
     m_members->clear();
@@ -612,11 +648,13 @@ void MainWindow::setGroupMembers(const QString &conversationId, const QVector<Gr
 
 void MainWindow::setMemberAvatar(const QString &userId, const QString &path)
 {
+    m_groupDirectory->setMemberAvatar(userId, path);
     Avatar::updateList(m_members, userId, path, Qt::UserRole + 1);
 }
 
 void MainWindow::groupMembersFailed(const QString &conversationId)
 {
+    m_groupDirectory->membersFailed(conversationId);
     if (conversationId == m_selectedConversationId && m_selectedConversationType == 2) {
         m_memberLoadFailed = true;
         m_memberTitle->setText(QStringLiteral("成员加载失败"));
@@ -751,6 +789,7 @@ void MainWindow::resetForAccountChange()
     m_scrollAnchorSeq.clear();
     m_forceScrollOnNextReset = false;
     m_conversations->clear();
+    m_groupDirectory->reset();
     m_messages->clear();
     m_composer->clear();
     m_composer->setEnabled(false);

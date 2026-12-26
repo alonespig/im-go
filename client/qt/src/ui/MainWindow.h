@@ -8,6 +8,7 @@
 
 class ConversationModel;
 class ConversationFilterModel;
+class GroupDirectory;
 class MessageModel;
 class RequestBadge;
 class MessageDelegate;
@@ -48,6 +49,7 @@ public:
     void setPendingCount(int count);
     void setContactsWorkspace(QWidget *workspace);
     void showContactsWorkspace();
+    void showCreatedGroup(const ConversationSummary &group);
     void openDirectConversation(const ConversationSummary &conversation);
     void showConversationWorkspace();
 
@@ -64,6 +66,7 @@ signals:
     void transferCancelRequested(const QString &attachmentId, const QString &clientMsgId, bool upload);
     void contactsRequested();
     void groupsRequested();
+    void createGroupRequested();
     void memberListRequested(const QString &conversationId);
     void groupMembersRequested(const QString &conversationId);
 
@@ -75,6 +78,7 @@ private:
     QWidget *createConversationPane();
     QWidget *createChatPane();
     QPushButton *createNavButton(const QString &text, const QString &glyph, bool selectable = false);
+    void openConversationById(const QString &id);
     void showConversation(const QModelIndex &index);
     void updateChatHeader();
     void createMemberPanel(QWidget *pane);
@@ -115,6 +119,7 @@ private:
     QStackedWidget *m_conversationStack = nullptr;
     QStackedWidget *m_chatStack = nullptr;
     QStackedWidget *m_contentStack = nullptr;
+    GroupDirectory *m_groupDirectory = nullptr;
     QWidget *m_contactsWorkspace = nullptr;
     QTextEdit *m_composer = nullptr;
     QPushButton *m_sendButton = nullptr;

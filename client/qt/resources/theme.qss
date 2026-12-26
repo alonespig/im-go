@@ -185,7 +185,7 @@ QFrame#contactsDirectory {
     background: #F5F7FA;
     border-right: 1px solid palette(mid);
 }
-QWidget#contactsWorkspace QSplitter::handle { background: palette(mid); width: 1px; }
+QSplitter#groupDirectory::handle, QWidget#contactsWorkspace QSplitter::handle { background: palette(mid); width: 1px; }
 QFrame#contactsDirectory QLineEdit#conversationSearch {
     background: palette(base);
     border: 1px solid palette(mid);
@@ -218,18 +218,28 @@ QToolButton#directoryTitle {
     font-size: 12px;
 }
 QToolButton#directoryTitle:hover { color: palette(highlight); }
-QListWidget#contactList, QListWidget#userResults {
+QPushButton#createGroup {
+    min-height: 36px;
+    color: palette(highlight);
+    font-weight: 600;
+    background: palette(base);
+    border: 1px solid palette(mid);
+}
+QPushButton#createGroup:hover, QPushButton#createGroup:focus { background: @selection; border-color: #91B4EC; }
+QListWidget#directoryMembers { border: none; outline: none; font-size: 13px; }
+QListWidget#directoryMembers::item { padding: 4px; background: transparent; }
+QListView#groupList, QListWidget#contactList, QListWidget#userResults {
     background: transparent;
     border: none;
     outline: none;
     font-size: 14px;
 }
-QListWidget#contactList::item, QListWidget#userResults::item {
+QListView#groupList::item, QListWidget#contactList::item, QListWidget#userResults::item {
     padding: 0 10px;
     border-radius: 4px;
 }
-QListWidget#contactList::item:hover, QListWidget#userResults::item:hover { background: #EAEFF6; }
-QListWidget#contactList::item:selected, QListWidget#userResults::item:selected { background: #DFEBFF; }
+QListView#groupList::item:hover, QListWidget#contactList::item:hover, QListWidget#userResults::item:hover { background: #EAEFF6; }
+QListView#groupList::item:selected, QListWidget#contactList::item:selected, QListWidget#userResults::item:selected { background: #DFEBFF; color: palette(text); }
 QFrame#contactsHeader { background: palette(base); border-bottom: 1px solid palette(mid); min-height: 65px; }
 QPushButton#requestTab {
     background: transparent;

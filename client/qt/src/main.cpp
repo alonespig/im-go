@@ -346,7 +346,8 @@ int main(int argc, char *argv[])
         mainWindow.showContactsWorkspace();
         contactsDialog.refresh();
     });
-    QObject::connect(&mainWindow, &MainWindow::groupsRequested, &groupDialog, [&]() {
+    QObject::connect(&mainWindow, &MainWindow::groupsRequested, &sync, &SyncManager::syncPeriodically);
+    QObject::connect(&mainWindow, &MainWindow::createGroupRequested, &groupDialog, [&]() {
         groupDialog.openCreatePage();
         groupDialog.show();
         groupDialog.raise();
@@ -415,9 +416,7 @@ int main(int argc, char *argv[])
                          mainWindow.openDirectConversation(conversation);
                          avatars.requestProfile(conversation.peerId, conversation.peerAvatarKey);
                      });
-    QObject::connect(&social, &SocialController::groupCreated, &sync, [&](const ConversationSummary &) {
-        sync.syncPeriodically();
-    });
+    QObject::connect(&social, &SocialController::groupCreated, &mainWindow, &MainWindow::showCreatedGroup);
     QObject::connect(&social, &SocialController::operationSucceeded, &sync, [&](const QString &) {
         sync.syncPeriodically();
     });
