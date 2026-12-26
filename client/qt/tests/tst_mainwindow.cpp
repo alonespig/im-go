@@ -33,10 +33,28 @@
 class MainWindowTest final : public QObject {
     Q_OBJECT
 
+    // 预览照片按测试用户 ID 匹配，只在窗口测试中加载。
+    QHash<QString, QString> m_photos;
+
+    template<typename Dialog>
+    void applyPreviewPhotos(Dialog &dialog) const
+    {
+        for (auto it = m_photos.cbegin(); it != m_photos.cend(); ++it)
+            dialog.setUserAvatar(it.key(), it.value());
+    }
+
 private slots:
     void initTestCase()
     {
         Theme::apply();
+        const QString folder = qEnvironmentVariable("GOIM_UI_AVATAR_DIR");
+        if (!folder.isEmpty()) {
+            for (int id = 1; id <= 5; ++id) {
+                const auto file = QDir(folder).filePath(QStringLiteral("%1.jpg").arg(id));
+                QVERIFY2(!QImage(file).isNull(), qPrintable(file));
+                m_photos.insert(QString::number(id), file);
+            }
+        }
         QCOMPARE(qApp->palette().highlight().color(), Theme::accent);
         QVERIFY(!qApp->styleSheet().contains('@'));
         const auto icons = QDir(":/icons").entryList({"*.svg"}, QDir::Files);
@@ -133,8 +151,12 @@ private slots:
         social.requestsLoaded({{"9", "2", "1", QStringLiteral("林遥"), {}, QStringLiteral("我是研发组的林遥")}});
         tabs->setCurrentIndex(1);
         QCOMPARE(tabs->currentWidget()->findChild<QListWidget *>()->count(), 1);
-        if (!path.isEmpty())
+        if (!path.isEmpty()) {
+            applyPreviewPhotos(contacts);
             QVERIFY(contacts.grab().save(path + ".requests.png"));
+            for (const auto &user : profiles)
+                contacts.setUserAvatar(user.id, {});
+        }
         tabs->setCurrentIndex(2);
         auto *list = tabs->currentWidget()->findChild<QListWidget *>();
         QCOMPARE(list->count(), 2);
@@ -150,8 +172,10 @@ private slots:
         QVERIFY(list->item(1)->icon().isNull());
         contacts.setUserAvatar("2", {});
         QVERIFY(list->currentItem()->icon().isNull());
-        if (!path.isEmpty())
+        if (!path.isEmpty()) {
+            applyPreviewPhotos(contacts);
             QVERIFY(contacts.grab().save(path + ".contacts.png"));
+        }
         contacts.hide();
 
         GroupDialog group(&social, &session);
@@ -197,6 +221,13 @@ private slots:
         QVERIFY(!choices->item(0)->icon().isNull());
         QVERIFY(!selected->item(1)->icon().isNull());
         group.setUserAvatar("2", {});
+        QVERIFY(choices->item(0)->icon().isNull());
+        QVERIFY(selected->item(1)->icon().isNull());
+        applyPreviewPhotos(group);
+        if (!m_photos.isEmpty()) {
+            QVERIFY(!choices->item(0)->icon().isNull());
+            QVERIFY(!selected->item(1)->icon().isNull());
+        }
         QCoreApplication::processEvents();
         if (!path.isEmpty())
             QVERIFY(group.grab().save(path + ".groups.png"));
@@ -204,6 +235,9 @@ private slots:
         social.groupMembersLoaded("7", {{"1","alice","Alice",2,"0"}, {"2","lin",QStringLiteral("林遥"),0,"0"}});
         auto *roster = group.findChild<QListWidget *>("groupRoster");
         QVERIFY(roster);
+        applyPreviewPhotos(group);
+        if (!m_photos.isEmpty())
+            QVERIFY(!roster->item(0)->icon().isNull());
         roster->setCurrentRow(1);
         QCoreApplication::processEvents();
         auto *invite = roster->parentWidget()->findChild<QPushButton *>("primaryButton");
@@ -212,11 +246,14 @@ private slots:
             QVERIFY(group.grab().save(path + ".roster.png"));
         invite->click();
         social.friendsLoaded(friends);
+        applyPreviewPhotos(group);
         QCOMPARE(choices->count(), 3);
         QCOMPARE(choices->item(0)->data(Qt::UserRole).toString(), QStringLiteral("3"));
         QCOMPARE(selected->count(), 0);
         QVERIFY(name->isHidden());
         click(choices, 0);
+        if (!m_photos.isEmpty())
+            QVERIFY(!selected->item(0)->icon().isNull());
         QVERIFY(submit->isEnabled());
         if (!path.isEmpty())
             QVERIFY(group.grab().save(path + ".invite.png"));
@@ -263,12 +300,13 @@ private slots:
                                 QStringLiteral("设计协作"), QStringLiteral("陈默")};
         const QStringList previews{QStringLiteral("周宁：今天的纪要已经整理好了"), QStringLiteral("好的，明天见。"),
                                    QStringLiteral("我把表格发给你了"), QStringLiteral("许知：[图片]"), QStringLiteral("收到，谢谢！")};
+        const QStringList peerIds{QString(), "2", "5", QString(), "4"};
         for (int i = 0; i < names.size(); ++i) {
             ConversationSummary item;
             item.id = QString::number(9 + i);
             item.type = i == 0 || i == 3 ? 2 : 1;
             item.name = item.peerName = names[i];
-            item.peerId = item.type == 1 ? QString::number(i + 1) : QString();
+            item.peerId = peerIds.at(i);
             item.lastMessageAt = now.addSecs(-3600 * (i + 1));
             item.lastMessage = previews[i];
             summaries.append(item);
@@ -344,6 +382,7 @@ private slots:
         user.id = QStringLiteral("1");
         user.username = QStringLiteral("alice");
         user.nickname = QStringLiteral("Alice");
+        user.avatarPath = m_photos.value(user.id);
         window.setCurrentUser(user);
         window.setConnectionStatus(QStringLiteral("在线"));
         window.setSyncStatus(QStringLiteral("已同步"));
@@ -389,6 +428,15 @@ private slots:
         QVERIFY(members->item(0)->icon().isNull());
         window.setMemberAvatar("2", {});
         QVERIFY(members->item(1)->icon().isNull());
+        for (auto it = m_photos.cbegin(); it != m_photos.cend(); ++it) {
+            window.setMemberAvatar(it.key(), it.value());
+            conversations.updateUserAvatar(it.key(), it.value());
+            messages.updateUserAvatar(it.key(), it.value());
+        }
+        if (!m_photos.isEmpty()) {
+            QVERIFY(!members->item(0)->icon().isNull());
+            QVERIFY(!members->item(1)->icon().isNull());
+        }
         QVERIFY(!panel->isVisible());
         QCoreApplication::processEvents();
 
@@ -399,6 +447,7 @@ private slots:
             QVERIFY(!pixmap.isNull());
             QVERIFY(pixmap.save(previewPath));
         }
+        image.avatarPath = m_photos.value(image.senderId);
         messages.upsert(image);
         QCoreApplication::processEvents();
         if (!previewPath.isEmpty())
@@ -434,6 +483,7 @@ private slots:
         ChatMessage direct = text;
         direct.conversationId = peer.id;
         direct.senderId = peer.peerId;
+        direct.avatarPath = m_photos.value(direct.senderId);
         direct.text = peer.lastMessage;
         messages.replace({direct});
         QCoreApplication::processEvents();

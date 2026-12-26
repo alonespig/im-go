@@ -841,3 +841,9 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 建群和邀请共用左右双栏，分页加载本人好友，支持本地筛选、鼠标或空格多选、移除和人数限制。排除自己、停用账号、重复和已在群中的好友。成员管理独立展示角色，按权限提供操作。
 - 在仓库根目录执行 `cmake --build client/qt/build-avatar -j 4` 和 PowerShell 7 的 `& .\scripts/build-client.ps1 -BuildDir client\qt\build-avatar`，构建部署及 Windows 原生 Qt 测试 7/7 通过。窗口用例使用本机 HTTP 测试服务验证图片下载、缓存去重和版本切换，检查了注册、建群、邀请、群成员管理和聊天侧栏的实际窗口截图。首次筛选测试误选了管理页的搜索框，修正查找范围后通过。
 - 在 server 通过 `python -X utf8 -` 启动仅监听本机随机端口的临时 MySQL 8.0.43，执行 `go test -count=1 -v ./internal/repository -run 'TestGroupMembershipRoleAndJoinedSequenceBoundaries|TestAuthServiceWithMySQLRepositories'`，两项通过，临时实例已关闭。对象存储使用隔离测试替身，未连接真实 Bucket 或复测双节点互发。
+
+## 带头像的 Qt 窗口预览
+
+- 窗口测试支持从本机照片目录按测试用户 ID 加载头像，并修正示例会话里重复的好友 ID。建群左右列表、邀请、群管理、联系人和聊天窗口使用一致的照片。正式客户端、用户账号和存储未改动。
+- 在仓库根目录执行 `cmake --build client/qt/build-avatar --target goim_client_window_tests -j 4` 成功。指定 `GOIM_UI_AVATAR_DIR` 和 `GOIM_UI_PREVIEW_PATH` 运行 `goim_client_window_tests.exe`，5 项通过，已查看实际窗口截图。使用 [Unsplash](https://unsplash.com/license) 示例照片，仅存于忽略的 runtime 目录。
+- 不指定测试照片执行 `ctest --test-dir client/qt/build-avatar --output-on-failure`，7/7 通过。未连接真实服务。
