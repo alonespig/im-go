@@ -1,0 +1,821 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GoIM 桌面端 V2 主窗口设计稿</title>
+  <style>
+    :root {
+      --rail: #303238;
+      --rail-hover: #3b3e44;
+      --rail-active: #46494f;
+      --rail-muted: #a9adb5;
+      --rail-text: #f2f3f5;
+      --list: #f0f1f3;
+      --list-hover: #e8eaed;
+      --list-active: #dadee2;
+      --chat: #f5f5f5;
+      --surface: #ffffff;
+      --text: #1f2329;
+      --secondary: #60666f;
+      --muted: #8a9099;
+      --border: #dedfe2;
+      --green: #2ebc71;
+      --green-dark: #24a862;
+      --send-bubble: #9be66e;
+      --send-bubble-border: #8ed965;
+      --danger: #e64c4c;
+      --file-blue: #4a78c2;
+      --shadow: 0 12px 34px rgba(20, 24, 31, .16);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #cfd2d7;
+      color: var(--text);
+      font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+    }
+
+    .window {
+      width: 1440px;
+      height: 900px;
+      display: grid;
+      grid-template-columns: 68px 300px 1fr;
+      overflow: hidden;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .rail {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 26px 0 16px;
+      background: var(--rail);
+      color: var(--rail-text);
+    }
+
+    .brand-avatar {
+      width: 40px;
+      height: 40px;
+      display: grid;
+      place-items: center;
+      border-radius: 5px;
+      background: #e6f3ea;
+      color: #18794b;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: .2px;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.34);
+    }
+
+    .rail-nav {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      margin-top: 30px;
+    }
+
+    .rail-spacer { flex: 1; }
+
+    .rail-button {
+      position: relative;
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--rail-muted);
+    }
+
+    .rail-button svg { width: 23px; height: 23px; }
+    .rail-button.active { background: var(--rail-active); color: #77d695; }
+    .rail-button.active::before {
+      content: "";
+      position: absolute;
+      left: -12px;
+      width: 3px;
+      height: 24px;
+      border-radius: 0 2px 2px 0;
+      background: #55c783;
+    }
+
+    .rail-button.alert::after {
+      content: "";
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 7px;
+      height: 7px;
+      border: 2px solid var(--rail);
+      border-radius: 50%;
+      background: var(--danger);
+    }
+
+    .online {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin: 10px 0 14px;
+      color: #b9c0bd;
+      font-size: 10px;
+    }
+
+    .online i {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #52c983;
+      box-shadow: 0 0 0 3px rgba(82,201,131,.12);
+    }
+
+    .conversation-panel {
+      display: grid;
+      grid-template-rows: 64px 1fr 32px;
+      min-width: 0;
+      background: var(--list);
+      border-right: 1px solid #d6d8dc;
+    }
+
+    .conversation-tools {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 14px 10px;
+    }
+
+    .search {
+      flex: 1;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px;
+      border: 1px solid #d8dadd;
+      border-radius: 4px;
+      background: #f7f7f8;
+      color: #8a9099;
+      font-size: 13px;
+    }
+
+    .search svg { width: 16px; height: 16px; flex: 0 0 auto; }
+
+    .square-tool {
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      border: 1px solid #d5d7da;
+      border-radius: 4px;
+      background: #f8f8f9;
+      color: #666c74;
+    }
+
+    .square-tool svg { width: 17px; height: 17px; }
+
+    .conversation-list {
+      overflow: hidden;
+      padding-top: 2px;
+    }
+
+    .conversation-row {
+      position: relative;
+      height: 70px;
+      display: grid;
+      grid-template-columns: 44px 1fr;
+      gap: 11px;
+      align-items: center;
+      padding: 0 13px;
+    }
+
+    .conversation-row:hover { background: var(--list-hover); }
+    .conversation-row.active { background: var(--list-active); }
+
+    .avatar {
+      position: relative;
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      border-radius: 5px;
+      background: #d6e5f2;
+      color: #315d8c;
+      font-size: 17px;
+      font-weight: 600;
+    }
+
+    .avatar.green { background: #dcefe2; color: #24744c; }
+    .avatar.amber { background: #f3e5c9; color: #8a5a1f; }
+    .avatar.rose { background: #f3dfe2; color: #98515d; }
+    .avatar.slate { background: #dfe2e7; color: #526174; }
+
+    .conversation-main { min-width: 0; }
+    .conversation-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+
+    .conversation-name {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: .1px;
+    }
+
+    .conversation-time {
+      flex: 0 0 auto;
+      color: #999fa7;
+      font-size: 11px;
+    }
+
+    .conversation-bottom {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .preview {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      color: #7b8189;
+      font-size: 12.5px;
+    }
+
+    .unread {
+      min-width: 19px;
+      height: 19px;
+      display: grid;
+      place-items: center;
+      padding: 0 6px;
+      border-radius: 10px;
+      background: var(--danger);
+      color: white;
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+
+    .unread.muted { background: #a5aab1; }
+
+    .conversation-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      border-top: 1px solid #dfe1e4;
+      color: #91979f;
+      font-size: 10.5px;
+    }
+
+    .chat-panel {
+      position: relative;
+      display: grid;
+      grid-template-rows: 58px 1fr 190px;
+      min-width: 0;
+      background: var(--chat);
+    }
+
+    .chat-header {
+      display: flex;
+      align-items: center;
+      padding: 0 24px;
+      border-bottom: 1px solid #dedfe2;
+      background: #f7f7f7;
+    }
+
+    .chat-title {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+      font-size: 17px;
+      font-weight: 600;
+    }
+
+    .member-count {
+      color: #7f858d;
+      font-size: 13px;
+      font-weight: 400;
+    }
+
+    .chat-spacer { flex: 1; }
+
+    .header-action {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      margin-left: 8px;
+      border-radius: 3px;
+      color: #737981;
+    }
+
+    .header-action svg { width: 19px; height: 19px; }
+
+    .messages {
+      position: relative;
+      overflow: hidden;
+      padding: 23px 30px 24px;
+      background: var(--chat);
+    }
+
+    .time-divider {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 22px;
+      color: #9aa0a8;
+      font-size: 11.5px;
+    }
+
+    .time-divider span {
+      padding: 2px 7px;
+      border-radius: 3px;
+      background: rgba(0,0,0,.035);
+    }
+
+    .message-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      margin-bottom: 19px;
+    }
+
+    .message-row.outgoing {
+      flex-direction: row-reverse;
+    }
+
+    .message-avatar {
+      width: 36px;
+      height: 36px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      border-radius: 4px;
+      background: #dfe7f1;
+      color: #46658b;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .message-row.outgoing .message-avatar {
+      background: #e1f0e7;
+      color: #24734d;
+    }
+
+    .message-body { max-width: 72%; }
+    .message-row.outgoing .message-body { display: flex; flex-direction: column; align-items: flex-end; }
+
+    .sender-name {
+      margin: 0 0 3px 2px;
+      color: #7c828b;
+      font-size: 11.5px;
+    }
+
+    .bubble {
+      position: relative;
+      padding: 9px 12px;
+      border-radius: 5px;
+      background: var(--surface);
+      color: #20242a;
+      font-size: 14.5px;
+      line-height: 1.55;
+      box-shadow: 0 0 0 1px rgba(0,0,0,.035);
+      word-break: break-word;
+    }
+
+    .bubble::before {
+      content: "";
+      position: absolute;
+      top: 12px;
+      left: -5px;
+      width: 9px;
+      height: 9px;
+      background: inherit;
+      transform: rotate(45deg);
+      box-shadow: -1px 1px 0 rgba(0,0,0,.025);
+    }
+
+    .outgoing .bubble {
+      background: var(--send-bubble);
+      box-shadow: 0 0 0 1px rgba(84,130,62,.12);
+    }
+
+    .outgoing .bubble::before {
+      right: -5px;
+      left: auto;
+    }
+
+    .message-state {
+      margin-top: 4px;
+      color: #9298a0;
+      font-size: 10.5px;
+    }
+
+    .file-card {
+      width: 276px;
+      overflow: hidden;
+      border-radius: 5px;
+      background: white;
+      box-shadow: 0 0 0 1px rgba(0,0,0,.055);
+    }
+
+    .file-main {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 13px 14px 12px;
+    }
+
+    .file-icon {
+      width: 42px;
+      height: 46px;
+      display: grid;
+      place-items: center;
+      border-radius: 3px;
+      background: #e34e4e;
+      color: white;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .file-info { min-width: 0; }
+    .file-name {
+      margin-bottom: 5px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .file-meta { color: #8b9199; font-size: 11.5px; }
+    .file-action {
+      padding: 7px 14px;
+      border-top: 1px solid #eceef0;
+      color: #3f72b8;
+      font-size: 12px;
+      text-align: right;
+    }
+
+    .image-card {
+      width: 244px;
+      padding: 5px;
+      border-radius: 5px;
+      background: white;
+      box-shadow: 0 0 0 1px rgba(0,0,0,.05);
+    }
+
+    .image-preview {
+      height: 150px;
+      overflow: hidden;
+      border-radius: 3px;
+      background: #d9e8e2;
+    }
+
+    .image-preview svg { width: 100%; height: 100%; display: block; }
+
+    .new-message-pill {
+      position: absolute;
+      right: 34px;
+      bottom: 206px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 7px 12px;
+      border: 1px solid #d7d9dc;
+      border-radius: 15px;
+      background: white;
+      color: #4f8e67;
+      font-size: 11.5px;
+      box-shadow: 0 3px 10px rgba(0,0,0,.08);
+    }
+
+    .composer {
+      display: grid;
+      grid-template-rows: 42px 1fr 48px;
+      min-height: 0;
+      border-top: 1px solid #d8dade;
+      background: #fafafa;
+    }
+
+    .composer-tools {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 0 20px;
+      color: #70767e;
+    }
+
+    .composer-tools svg { width: 20px; height: 20px; }
+
+    .editor {
+      padding: 4px 21px 8px;
+      color: #23272d;
+      font-size: 14.5px;
+      line-height: 1.55;
+      outline: none;
+    }
+
+    .editor .placeholder { color: #a1a6ad; }
+    .caret {
+      display: inline-block;
+      width: 1px;
+      height: 18px;
+      margin-left: 1px;
+      vertical-align: -3px;
+      background: #1f2329;
+      animation: blink 1.1s steps(1) infinite;
+    }
+
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .composer-footer {
+      display: flex;
+      align-items: center;
+      padding: 0 18px 10px 20px;
+    }
+
+    .shortcut-hint {
+      color: #979ca4;
+      font-size: 11px;
+    }
+
+    .composer-spacer { flex: 1; }
+
+    .send-group {
+      display: flex;
+      height: 34px;
+      overflow: hidden;
+      border-radius: 3px;
+    }
+
+    .send-button {
+      width: 82px;
+      display: grid;
+      place-items: center;
+      background: var(--green);
+      color: white;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .send-more {
+      width: 30px;
+      display: grid;
+      place-items: center;
+      background: var(--green-dark);
+      color: white;
+    }
+
+    .send-more svg { width: 12px; height: 12px; }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="window" role="application" aria-label="GoIM 桌面端主窗口设计稿">
+    <aside class="rail" aria-label="主导航">
+      <div class="brand-avatar" aria-label="当前账号：Alice">AL</div>
+      <nav class="rail-nav">
+        <button class="rail-button active" aria-label="消息">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16v11H9l-4.5 3v-3H4z"/><path d="M8 10h8M8 13h5"/></svg>
+        </button>
+        <button class="rail-button" aria-label="联系人">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3.4"/><path d="M5.5 20c.7-4 2.8-6 6.5-6s5.8 2 6.5 6"/></svg>
+        </button>
+        <button class="rail-button" aria-label="群组">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="2.7"/><circle cx="16.5" cy="8.5" r="2.4"/><path d="M3.5 19c.5-3.4 2-5 4.5-5s4 1.6 4.5 5M13 19c.4-2.8 1.8-4.2 3.8-4.2 1.8 0 3.1 1.2 3.7 4.2"/></svg>
+        </button>
+        <button class="rail-button alert" aria-label="文件">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5h6l1.8 2H20v10H4z"/><path d="M4 7.5V5h6l1.8 2H17"/></svg>
+        </button>
+      </nav>
+      <div class="rail-spacer"></div>
+      <div class="online"><i></i><span>在线</span></div>
+      <button class="rail-button" aria-label="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.5 1.5M16.5 16.5L18 18M18 6l-1.5 1.5M7.5 16.5L6 18"/><circle cx="12" cy="12" r="6.2"/></svg>
+      </button>
+    </aside>
+
+    <section class="conversation-panel" aria-label="会话列表">
+      <div class="conversation-tools">
+        <div class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5"/></svg>
+          <span>搜索会话或摘要</span>
+        </div>
+        <button class="square-tool" aria-label="新建">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+
+      <div class="conversation-list">
+        <article class="conversation-row active">
+          <div class="avatar green">研</div>
+          <div class="conversation-main">
+            <div class="conversation-top">
+              <div class="conversation-name">项目讨论组</div>
+              <div class="conversation-time">15:31</div>
+            </div>
+            <div class="conversation-bottom">
+              <div class="preview">林夏：[文件] 方案终稿_v2.0.pdf</div>
+              <div class="unread">3</div>
+            </div>
+          </div>
+        </article>
+
+        <article class="conversation-row">
+          <div class="avatar">AL</div>
+          <div class="conversation-main">
+            <div class="conversation-top">
+              <div class="conversation-name">Alice</div>
+              <div class="conversation-time">15:28</div>
+            </div>
+            <div class="conversation-bottom">
+              <div class="preview">收到，我看一下。</div>
+            </div>
+          </div>
+        </article>
+
+        <article class="conversation-row">
+          <div class="avatar amber">BO</div>
+          <div class="conversation-main">
+            <div class="conversation-top">
+              <div class="conversation-name">Bob</div>
+              <div class="conversation-time">昨天</div>
+            </div>
+            <div class="conversation-bottom">
+              <div class="preview">图片</div>
+              <div class="unread muted">99+</div>
+            </div>
+          </div>
+        </article>
+
+        <article class="conversation-row">
+          <div class="avatar rose">设</div>
+          <div class="conversation-main">
+            <div class="conversation-top">
+              <div class="conversation-name">设计评审</div>
+              <div class="conversation-time">星期二</div>
+            </div>
+            <div class="conversation-bottom">
+              <div class="preview">周远：这个交互可以再紧凑一点</div>
+            </div>
+          </div>
+        </article>
+
+        <article class="conversation-row">
+          <div class="avatar slate">文</div>
+          <div class="conversation-main">
+            <div class="conversation-top">
+              <div class="conversation-name">文档协作</div>
+              <div class="conversation-time">12-24</div>
+            </div>
+            <div class="conversation-bottom">
+              <div class="preview">你：接口说明已更新</div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <footer class="conversation-footer">
+        <span>已同步</span>
+        <span>15:32</span>
+      </footer>
+    </section>
+
+    <main class="chat-panel" aria-label="聊天区">
+      <header class="chat-header">
+        <div class="chat-title">项目讨论组 <span class="member-count">（4）</span></div>
+        <div class="chat-spacer"></div>
+        <div class="header-action" aria-label="搜索聊天记录">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.5" cy="10.5" r="5.7"/><path d="m14.8 14.8 4 4"/></svg>
+        </div>
+        <div class="header-action" aria-label="群成员">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3"/><path d="M3.8 19c.5-3.5 2.2-5.2 5.2-5.2s4.7 1.7 5.2 5.2M15 6.5c1.8 0 3 1.2 3 2.8 0 1.3-.7 2.3-1.8 2.7M16.5 14c2.1.4 3.3 1.9 3.7 4.5"/></svg>
+        </div>
+        <div class="header-action" aria-label="更多">
+          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+        </div>
+      </header>
+
+      <section class="messages">
+        <div class="time-divider"><span>今天 15:30</span></div>
+
+        <div class="message-row">
+          <div class="message-avatar">林</div>
+          <div class="message-body">
+            <div class="sender-name">林夏</div>
+            <div class="bubble">实验结果已经整理好了，核心指标都在文档里。</div>
+          </div>
+        </div>
+
+        <div class="message-row outgoing">
+          <div class="message-avatar">AL</div>
+          <div class="message-body">
+            <div class="bubble">收到，我先看一下结论。</div>
+            <div class="message-state">已读</div>
+          </div>
+        </div>
+
+        <div class="message-row">
+          <div class="message-avatar">周</div>
+          <div class="message-body">
+            <div class="sender-name">周远</div>
+            <div class="file-card">
+              <div class="file-main">
+                <div class="file-icon">PDF</div>
+                <div class="file-info">
+                  <div class="file-name">方案终稿_v2.0.pdf</div>
+                  <div class="file-meta">1.7 MiB · 未下载</div>
+                </div>
+              </div>
+              <div class="file-action">下载　·　另存为</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="message-row outgoing">
+          <div class="message-avatar">AL</div>
+          <div class="message-body">
+            <div class="image-card">
+              <div class="image-preview">
+                <svg viewBox="0 0 480 300" xmlns="http://www.w3.org/2000/svg">
+                  <rect width="480" height="300" fill="#dcebe5"/>
+                  <circle cx="368" cy="74" r="30" fill="#f5d895"/>
+                  <path d="M0 250 112 156l74 58 88-86 206 148v24H0z" fill="#92b8a6"/>
+                  <path d="M0 264 136 190l64 42 112-86 168 136v18H0z" fill="#6d9d88"/>
+                  <rect x="44" y="42" width="142" height="18" rx="4" fill="rgba(255,255,255,.62)"/>
+                  <rect x="44" y="70" width="88" height="12" rx="4" fill="rgba(255,255,255,.45)"/>
+                </svg>
+              </div>
+            </div>
+            <div class="message-state">已读</div>
+          </div>
+        </div>
+
+        <div class="message-row outgoing">
+          <div class="message-avatar">AL</div>
+          <div class="message-body">
+            <div class="bubble">文件我下载后补充意见，下午同步。</div>
+            <div class="message-state">已送达</div>
+          </div>
+        </div>
+      </section>
+
+      <div class="new-message-pill">↓ 2 条新消息</div>
+
+      <section class="composer" aria-label="消息编辑器">
+        <div class="composer-tools">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 7h6l1.7 2H20v10H4z"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m6 17 4.5-4 3 2.5 2.5-2 2 2"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="6" cy="12" r="2"/><circle cx="12" cy="8" r="2"/><circle cx="18" cy="12" r="2"/><path d="m8 11 2.2-2M14 9.5l2 1.5"/></svg>
+        </div>
+        <div class="editor" contenteditable="true"><span class="placeholder">输入消息</span><span class="caret"></span></div>
+        <div class="composer-footer">
+          <span class="shortcut-hint">Enter 发送 · Shift+Enter 换行</span>
+          <div class="composer-spacer"></div>
+          <div class="send-group">
+            <div class="send-button">发送</div>
+            <div class="send-more">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
