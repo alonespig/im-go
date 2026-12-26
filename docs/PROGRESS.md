@@ -795,6 +795,12 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 使用 `node --input-type=module` 调用 Mermaid 11.17.2 的 `parse` 和 `render`，5 个流程图均通过解析和 jsdom 结构检查。测试使用模拟尺寸，未验证各 Markdown 阅读器中的实际排版。消息 JSON 解析成功，25 处相对链接目标均存在。
 - 代码走读发现会话摘要的最后一条消息预览可能跨越入群边界。已在导读第 6 节标记，尚未通过集成场景确认。
 
+### 服务端导读修订 · Outbox 与 Kafka 设计
+
+- 重写 [服务端设计](SERVER_DESIGN.md)。第 2 节比较双写失败场景、任务分表与租约接管，第 3 节解释事件内容、分区与消费组、手动提交和重复通知。原有群聊预览风险移至第 7 节，仍待验证。本次仅改文档。
+- 在 `server/` 用 `go run ./bin/check_doc_kafka_42.go` 临时调用本项目 kafka-go v0.4.49 的 `Hash.Balance` 和 `RangeGroupBalancer.AssignGroups`。分区 0 到 5 下，会话 42、43、44 分别映射到 5、4、5，示例成员 A、B 各分配三个分区。临时文件已清理。这是本地函数验证，未连接 Kafka。
+- `go test -count=1 -v ./internal/worker ./internal/service ./internal/im`、`go test -count=1 ./...`、`go vet ./...`、`go build ./...` 均通过。未启用外部服务集成用例。使用 `node --input-type=module` 调用 Mermaid 11.17.2 和 jsdom，6 张流程图通过解析与模拟尺寸下的结构检查，两段 JSON 和 32 处文件链接及文内锚点校验通过。
+
 ### Qt 浅蓝主题与 Fluent 图标
 
 - 按已选定的 Windows 11 Fluent 控件风格和简约蓝色方案，保留 Qt Widgets、原生窗口、会话模型与自绘消息列表。使用 QPalette、共享颜色和 QSS 统一登录、注册、聊天、联系人、群组与设置。将编辑器和底部操作栏合并为 124 px 输入区，Tab 可切换到发送按钮。
