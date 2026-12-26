@@ -761,3 +761,17 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 
 - 注册页增加选填头像，支持从本机选择、方形预览、更换和移除。保留默认占位头像，并按现有头像接口的格式和大小限制给出即时反馈。预览在浏览器本地生成，原型不发送图片。
 - 内嵌脚本通过 `node --check`，Chrome 无界面模式验证了有效图片预览、更换和移除、超限或不支持的格式保留旧预览，以及返回登录后隐藏头像入口。已重新渲染并检查显示注册态的 1600×1080 总览。
+
+### 聊天主界面高保真稿
+
+- [可操作原型](design/qt-main-hifi.html) 与 [1440×900 预览](design/qt-main-hifi.png) 描述聊天主界面。原型使用虚构群聊、账号、图片和附件，在本地演示搜索、切换会话、草稿、图片预览、群成员侧栏及发送重试。Qt 客户端与后端源码未修改。
+- 工具栏 68 px、会话栏 294 px，聊天标题区 68 px、编辑区 143 px。列表把会话名、摘要、时间和未读数排列在固定位置。文件卡和图片保留在消息流内，群成员侧栏从聊天头部打开。900 px 窄窗采用覆盖式侧栏，避免继续压缩编辑器。
+- 参考 OurChat 的 Qt 聊天布局，以及 Qlementine 的控件边框和悬停、按下、焦点、禁用状态。使用 GoIM 自有图标与青绿色调。 [OurChat 客户端](https://github.com/flyjay123/OurChat/tree/main/Client) · [Qlementine 主题文档](https://oclero.github.io/qlementine/theme/)
+- [示例附件照片](design/qt-main-hifi-photo.png) 与 [示例头像图集](design/qt-main-hifi-avatars.png) 使用内置 imagegen 生成，仅供设计评审。头像图集在原型中以四象限显示。
+- 通过 `node --check`。使用 Chrome `--headless --screenshot --window-size=1440,900` 生成预览并查看成图，使用 `--headless --dump-dom --window-size=900,600` 对原型副本验证窄屏、图片和附件预览、群成员、搜索、草稿、回车发送、重试与重连状态。
+
+生成提示词如下。
+
+> Use case: photorealistic-natural. Asset type: fictional photo attachment in a Chinese desktop messaging application prototype, will be displayed at a very small thumbnail and opened at larger size. Create a single full-bleed landscape 3:2 photograph of a contemporary quiet neighborhood design studio at late afternoon, with an oak worktable, simple folded white paper architecture models on the table and a generous bank of large timber-framed windows looking toward out-of-focus early-autumn green trees. Warm sun pouring from left across table, soft cool shadows, natural lightly textured whites, mid-tone desaturated olive greens. Close editorial wide angle with slightly off-center natural photographic framing, professional and realistic but feels like an everyday phone photo. No people, text, signage, logos, UI overlays, decorative border, watermark or collage.
+
+> Use case: photorealistic-natural. Asset type: one square 2×2 contact-avatar sprite sheet for an original Chinese-language desktop IM design prototype. Four unrelated fictional East Asian adults, arranged in a perfectly regular 2×2 grid, each image fills one EXACT equally sized square quadrant edge to edge. No margins, spacing, seams, frames, circles, text, branding or labels. Top left: friendly East Asian woman with black collar-length hair, warm linen blazer, muted sage background. Top right: East Asian man with neatly styled dark hair, simple dark green knit, muted slate blue background. Bottom left: East Asian woman with straight dark hair and terracotta shirt, muted warm sand background. Bottom right: East Asian man with glasses, dark navy button up, muted wisteria dusk background. All four are distinct adults, realistic casual professional headshots, soft natural studio light, faces centered independently in each square, tight upper-shoulder crop and identical face scale, eyes visible and readable at 34 pixels. Documentary, natural, understated. Preserve exact quadrant geometry for CSS sprite. No fifth portrait, no gradients between quadrants, no overlap.
