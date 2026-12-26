@@ -126,7 +126,7 @@ func New(cfg *config.Config, opts Options) (*App, error) {
 	messageService.SetAttachmentRepository(attachments)
 	conversationService.SetAttachmentRepository(attachments)
 	fileService := service.NewFileService(attachments, messages, conversations, objectStore)
-	groupService := service.NewGroupService(groups, users, transactor)
+	groupService := service.NewGroupService(groups, transactor)
 	messageRouter := im.NewRouter(redisClient, a.hub, cfg.Server.NodeID, a.instanceID)
 	authService.SetSessionKicker(messageRouter)
 	webSocketHandler := handler.NewWebSocketHandler(a.hub, authService, messageService, cfg.Server.NodeID, redisClient, messageRouter)

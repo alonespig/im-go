@@ -18,9 +18,10 @@ type SetGroupRoleRequest struct {
 
 // GroupMemberResponse 是群成员的公开资料、角色与可见边界。
 type GroupMemberResponse struct {
-	UserID    string `json:"user_id"`
-	Username  string `json:"username"`
-	Nickname  string `json:"nickname"`
-	Role      int8   `json:"role"`
-	JoinedSeq string `json:"joined_seq"`
+	UserID    string  `json:"user_id"`
+	Username  string  `json:"username"`
+	Nickname  string  `json:"nickname"`
+	AvatarKey *string `json:"avatar_key"`
+	Role      int8    `json:"role"`
+	JoinedSeq string  `json:"joined_seq"`
 }

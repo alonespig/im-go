@@ -20,14 +20,13 @@ const (
 // GroupService 实现群创建、成员加入边界、移除/退出与角色管理。
 type GroupService struct {
 	groups repository.GroupRepository
-	users  repository.UserRepository
 	tx     repository.Transactor
 	now    func() time.Time
 }
 
 // NewGroupService 装配群组服务。
-func NewGroupService(groups repository.GroupRepository, users repository.UserRepository, tx repository.Transactor) *GroupService {
-	return &GroupService{groups: groups, users: users, tx: tx, now: time.Now}
+func NewGroupService(groups repository.GroupRepository, tx repository.Transactor) *GroupService {
+	return &GroupService{groups: groups, tx: tx, now: time.Now}
 }
 
 // Create 创建群聊并把群主与初始成员在同一事务中写入，成员总数不超过 100。
@@ -39,7 +38,7 @@ func (s *GroupService) Create(ctx context.Context, ownerID uint64, name string, 
 	if name == "" || utf8.RuneCountInString(name) > maxGroupNameLen {
 		return nil, errcode.ErrInvalidParams.Wrap(errors.New("群名称必须为 1–64 个字符"))
 	}
-	members, err := s.validateNewMembers(ctx, ownerID, memberIDs)
+	members, err := validateNewMembers(ownerID, memberIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -51,6 +50,9 @@ func (s *GroupService) Create(ctx context.Context, ownerID uint64, name string, 
 	}
 	var conversation *model.Conversation
 	err = s.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
+		if err := s.requireFriends(txCtx, ownerID, members); err != nil {
+			return err
+		}
 		now := s.now().UTC()
 		owner := ownerID
 		conversation = &model.Conversation{
@@ -84,7 +86,7 @@ func (s *GroupService) Create(ctx context.Context, ownerID uint64, name string, 
 
 // Invite 由群主或管理员邀请成员；新成员 joined_seq 设置为当前 next_seq-1，只能看到之后的消息。
 func (s *GroupService) Invite(ctx context.Context, conversationID, actorID uint64, memberIDs []uint64) error {
-	members, err := s.validateNewMembers(ctx, actorID, memberIDs)
+	members, err := validateNewMembers(actorID, memberIDs)
 	if err != nil {
 		return err
 	}
@@ -111,14 +113,20 @@ func (s *GroupService) Invite(ctx context.Context, conversationID, actorID uint6
 		for _, detail := range current {
 			currentByUser[detail.Member.UserID] = detail.Member
 		}
+		newIDs := make([]uint64, 0, len(members))
+		for _, id := range members {
+			if _, exists := currentByUser[id]; !exists {
+				newIDs = append(newIDs, id)
+			}
+		}
+		if len(currentByUser)+len(newIDs) > MaxGroupMembers {
+			return errcode.ErrGroupFull
+		}
+		if err := s.requireFriends(txCtx, actorID, newIDs); err != nil {
+			return err
+		}
 		now := s.now().UTC()
-		for _, memberID := range members {
-			if existing, found := currentByUser[memberID]; found && existing.IsCurrent() {
-				continue
-			}
-			if len(currentByUser) >= MaxGroupMembers {
-				return errcode.ErrGroupFull
-			}
+		for _, memberID := range newIDs {
 			joinedSeq := conversation.NextSeq - 1
 			existing, findErr := s.groups.FindMemberForUpdate(txCtx, conversationID, memberID)
 			if findErr == nil {
@@ -143,7 +151,6 @@ func (s *GroupService) Invite(ctx context.Context, conversationID, actorID uint6
 			} else {
 				return findErr
 			}
-			currentByUser[memberID] = model.ConversationMember{UserID: memberID}
 		}
 		return nil
 	})
@@ -227,21 +234,25 @@ func (s *GroupService) ListMembers(ctx context.Context, conversationID, userID u
 	return s.groups.ListMembers(ctx, conversationID)
 }
 
-func (s *GroupService) validateNewMembers(ctx context.Context, excludeID uint64, memberIDs []uint64) ([]uint64, error) {
+func (s *GroupService) requireFriends(ctx context.Context, actorID uint64, ids []uint64) error {
+	ok, err := s.groups.LockActiveFriends(ctx, actorID, ids)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errcode.ErrNotFriends
+	}
+	return nil
+}
+
+func validateNewMembers(excludeID uint64, memberIDs []uint64) ([]uint64, error) {
+	if len(memberIDs) >= MaxGroupMembers {
+		return nil, errcode.ErrGroupFull
+	}
 	seen := make(map[uint64]bool, len(memberIDs))
 	result := make([]uint64, 0, len(memberIDs))
 	for _, memberID := range memberIDs {
 		if memberID == 0 || memberID == excludeID || seen[memberID] {
-			return nil, errcode.ErrGroupInvalidMember
-		}
-		user, err := s.users.FindByID(ctx, memberID)
-		if err != nil {
-			if errors.Is(err, repository.ErrNotFound) {
-				return nil, errcode.ErrGroupInvalidMember.Wrap(err)
-			}
-			return nil, err
-		}
-		if user.Status != model.UserStatusActive {
 			return nil, errcode.ErrGroupInvalidMember
 		}
 		seen[memberID] = true

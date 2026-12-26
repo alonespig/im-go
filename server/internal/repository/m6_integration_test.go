@@ -42,7 +42,18 @@ func TestGroupMembershipRoleAndJoinedSequenceBoundaries(t *testing.T) {
 	}
 	t.Cleanup(func() { cleanupM2Users(t, db, userIDs...) })
 	owner, admin, member, outsider := members[0], members[1], members[2], members[3]
-	groupService := service.NewGroupService(groups, users, tx)
+	groupService := service.NewGroupService(groups, tx)
+	befriend := func(a, b uint64) {
+		low, high := model.OrderedUserPair(a, b)
+		if err := friends.CreateFriendship(ctx, &model.Friendship{UserLowID: low, UserHighID: high, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	befriend(owner.ID, admin.ID)
+	if _, err := groupService.Create(ctx, owner.ID, "研发群", []uint64{admin.ID, member.ID}); !errors.Is(err, errcode.ErrNotFriends) {
+		t.Fatalf("不能与陌生人建群: %v", err)
+	}
+	befriend(owner.ID, member.ID)
 	conversation, err := groupService.Create(ctx, owner.ID, "研发群", []uint64{admin.ID, member.ID})
 	if err != nil {
 		t.Fatalf("create group: %v", err)
@@ -58,6 +69,11 @@ func TestGroupMembershipRoleAndJoinedSequenceBoundaries(t *testing.T) {
 	if err := groupService.SetRole(ctx, conversation.ID, owner.ID, admin.ID, model.MemberRoleAdmin); err != nil {
 		t.Fatalf("promote admin: %v", err)
 	}
+	befriend(owner.ID, outsider.ID)
+	if err := groupService.Invite(ctx, conversation.ID, admin.ID, []uint64{outsider.ID}); !errors.Is(err, errcode.ErrNotFriends) {
+		t.Fatalf("管理员不能邀请仅与群主互为好友的人: %v", err)
+	}
+	befriend(admin.ID, outsider.ID)
 	if err := groupService.Invite(ctx, conversation.ID, admin.ID, []uint64{outsider.ID}); err != nil {
 		t.Fatalf("admin invite outsider: %v", err)
 	}

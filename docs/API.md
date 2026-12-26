@@ -120,10 +120,12 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 | 方法 | 路径 | 请求 | 说明 |
 | --- | --- | --- | --- |
 | POST | `/conversations/group` | `name`、`member_ids` 字符串数组 | 201 返回群会话摘要；至少邀请 1 人，成员总数不超过 100 |
-| GET | `/conversations/{id}/members` | — | 当前成员可查询，返回 `user_id/username/nickname/role/joined_seq` |
+| GET | `/conversations/{id}/members` | — | 当前成员可查询，返回 `user_id/username/nickname/avatar_key/role/joined_seq` |
 | POST | `/conversations/{id}/members` | `member_ids` | 群主或管理员邀请；已在群成员幂等跳过 |
 | DELETE | `/conversations/{id}/members/{uid}` | — | `uid=自己` 为退群，否则为移除；群主不能未转让直接退出 |
 | PATCH | `/conversations/{id}/members/{uid}` | `{"role":0}` 或 `{"role":1}` | 仅群主可设置/取消管理员 |
+
+建群时被选人必须是创建者的有效好友。群主或管理员邀请新成员时只认邀请人本人的好友，已在群的成员跳过。若混入非好友，整批请求返回 `13001 / HTTP 403`，不会部分加入。群成员的 `avatar_key` 为空时只显示姓名，有值时按用户 ID 下载头像。
 
 角色值：`0` 普通成员、`1` 管理员、`2` 群主。普通成员只能自己退群；管理员可以移除普通成员，不能移除群主或同级管理员；群主可移除管理员与普通成员。创建群时全部成员 `joined_seq=0`。
 

@@ -202,6 +202,7 @@ func ToGroupMemberResponses(details []repository.GroupMemberDetails) []dto.Group
 			UserID:    strconv.FormatUint(detail.Member.UserID, 10),
 			Username:  detail.User.Username,
 			Nickname:  detail.User.Nickname,
+			AvatarKey: detail.User.AvatarKey,
 			Role:      detail.Member.Role,
 			JoinedSeq: strconv.FormatInt(detail.Member.JoinedSeq, 10),
 		})

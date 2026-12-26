@@ -20,6 +20,7 @@ type GroupMemberDetails struct {
 
 // GroupRepository 定义群会话与成员边界的持久化契约。
 type GroupRepository interface {
+	LockActiveFriends(ctx context.Context, actorID uint64, ids []uint64) (bool, error)
 	LockConversation(ctx context.Context, conversationID uint64) (*model.Conversation, error)
 	FindMember(ctx context.Context, conversationID, userID uint64) (*model.ConversationMember, error)
 	FindMemberForUpdate(ctx context.Context, conversationID, userID uint64) (*model.ConversationMember, error)
@@ -40,6 +41,22 @@ var _ GroupRepository = (*groupRepository)(nil)
 // NewGroupRepository 创建群组仓储。
 func NewGroupRepository(db *gorm.DB) GroupRepository {
 	return &groupRepository{db: db}
+}
+
+// LockActiveFriends 在入群事务中批量校验并锁住好友关系，避免校验与入群之间解除好友。
+func (r *groupRepository) LockActiveFriends(ctx context.Context, actorID uint64, ids []uint64) (bool, error) {
+	if len(ids) == 0 {
+		return true, nil
+	}
+	var matched []uint64
+	err := databaseFor(ctx, r.db).Table("users AS u").
+		Joins("JOIN friendships AS f ON (f.user_low_id = ? AND f.user_high_id = u.id) OR (f.user_high_id = ? AND f.user_low_id = u.id)", actorID, actorID).
+		Where("u.id IN ? AND u.status = ?", ids, model.UserStatusActive).
+		Clauses(clause.Locking{Strength: "SHARE"}).Pluck("u.id", &matched).Error
+	if err != nil {
+		return false, fmt.Errorf("lock group invitees: %w", err)
+	}
+	return len(matched) == len(ids), nil
 }
 
 func (r *groupRepository) LockConversation(ctx context.Context, conversationID uint64) (*model.Conversation, error) {
