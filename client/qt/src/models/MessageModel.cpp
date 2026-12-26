@@ -10,6 +10,18 @@ quint64 seqValue(const QString &text)
     quint64 value = 0;
     return parseDecimalId(text, &value) ? value : 0;
 }
+
+MessageState mergedState(MessageState existing, MessageState incoming)
+{
+    if (incoming == MessageState::Received
+        && (existing == MessageState::Accepted || existing == MessageState::Delivered
+            || existing == MessageState::Read))
+        return existing;
+    if (incoming == MessageState::Accepted
+        && (existing == MessageState::Delivered || existing == MessageState::Read))
+        return existing;
+    return incoming;
+}
 }
 
 MessageModel::MessageModel(QObject *parent)
@@ -70,12 +82,14 @@ void MessageModel::replace(const QVector<ChatMessage> &messages)
 {
     beginResetModel();
     m_messages = messages;
-    sortMessages();
+    std::stable_sort(m_messages.begin(), m_messages.end(), lessMessage);
     endResetModel();
 }
 
 void MessageModel::clear()
 {
+    if (m_messages.isEmpty())
+        return;
     beginResetModel();
     m_messages.clear();
     endResetModel();
@@ -83,15 +97,12 @@ void MessageModel::clear()
 
 bool MessageModel::upsert(const ChatMessage &message)
 {
-    int row = indexByClientId(message.clientMsgId);
-    if (row < 0 && !message.id.isEmpty()) {
-        for (int i = 0; i < m_messages.size(); ++i) {
-            if (m_messages.at(i).id == message.id) {
-                row = i;
-                break;
-            }
-        }
-    }
+    int row = -1;
+    if (!message.id.isEmpty())
+        row = indexByMessageId(message.id);
+    if (row < 0)
+        row = indexBySenderClient(message.senderId, message.clientMsgId);
+
     if (row >= 0) {
         ChatMessage merged = m_messages.at(row);
         if (!message.id.isEmpty())
@@ -100,9 +111,7 @@ bool MessageModel::upsert(const ChatMessage &message)
             merged.seq = message.seq;
         if (!message.text.isEmpty())
             merged.text = message.text;
-        if (!(message.state == MessageState::Received
-              && (merged.state == MessageState::Accepted || merged.state == MessageState::Delivered)))
-            merged.state = message.state;
+        merged.state = mergedState(merged.state, message.state);
         if (message.kind != MessageKind::Text)
             merged.kind = message.kind;
         if (!message.attachmentId.isEmpty())
@@ -115,57 +124,118 @@ bool MessageModel::upsert(const ChatMessage &message)
             merged.mime = message.mime;
         if (!message.localPath.isEmpty())
             merged.localPath = message.localPath;
+        if (message.progress >= 0)
+            merged.progress = message.progress;
         merged.attachmentMetadataReady = merged.attachmentMetadataReady
             || message.attachmentMetadataReady;
+
+        QVector<ChatMessage> ordered = m_messages;
+        ordered[row] = merged;
+        std::stable_sort(ordered.begin(), ordered.end(), lessMessage);
+        int target = -1;
+        for (int index = 0; index < ordered.size(); ++index) {
+            if ((!merged.id.isEmpty() && ordered[index].id == merged.id)
+                || (ordered[index].senderId == merged.senderId
+                    && ordered[index].clientMsgId == merged.clientMsgId)) {
+                target = index;
+                break;
+            }
+        }
         m_messages[row] = merged;
-        emit dataChanged(index(row), index(row));
+        if (target >= 0 && target != row)
+            relocate(row, target);
+        const int finalRow = target >= 0 ? target : row;
+        emit dataChanged(index(finalRow), index(finalRow));
         return true;
     }
-    const int first = m_messages.size();
-    beginInsertRows(QModelIndex(), first, first);
-    m_messages.append(message);
+
+    int insertRow = 0;
+    while (insertRow < m_messages.size() && !lessMessage(message, m_messages.at(insertRow)))
+        ++insertRow;
+    beginInsertRows(QModelIndex(), insertRow, insertRow);
+    m_messages.insert(insertRow, message);
     endInsertRows();
     return false;
 }
 
-bool MessageModel::updateAccepted(const QString &clientMsgId, const QString &messageId,
-                                  const QString &seq, const QDateTime &createdAt)
+bool MessageModel::updateAccepted(const QString &senderId, const QString &clientMsgId,
+                                  const QString &messageId, const QString &seq,
+                                  const QDateTime &createdAt)
 {
-    const int row = indexByClientId(clientMsgId);
+    const int row = indexBySenderClient(senderId, clientMsgId);
     if (row < 0)
         return false;
-    ChatMessage &message = m_messages[row];
-    message.id = messageId;
-    message.seq = seq;
-    message.state = MessageState::Accepted;
-    message.progress = -1;
+    ChatMessage updated = m_messages.at(row);
+    updated.id = messageId;
+    updated.seq = seq;
+    updated.state = MessageState::Accepted;
+    updated.progress = -1;
     if (createdAt.isValid())
-        message.createdAt = createdAt;
-    sortMessages();
-    emit dataChanged(index(0), index(m_messages.size() - 1));
+        updated.createdAt = createdAt;
+
+    QVector<ChatMessage> ordered = m_messages;
+    ordered[row] = updated;
+    std::stable_sort(ordered.begin(), ordered.end(), lessMessage);
+    int target = 0;
+    for (; target < ordered.size(); ++target) {
+        if (ordered[target].id == updated.id)
+            break;
+    }
+    target = qMin(target, ordered.size() - 1);
+    m_messages[row] = updated;
+    if (target != row)
+        relocate(row, target);
+    emit dataChanged(index(target), index(target));
     return true;
 }
 
-bool MessageModel::updateState(const QString &clientMsgId, MessageState state)
+bool MessageModel::updateState(const QString &senderId, const QString &clientMsgId, MessageState state)
 {
-    const int row = indexByClientId(clientMsgId);
+    const int row = indexBySenderClient(senderId, clientMsgId);
     if (row < 0)
         return false;
     m_messages[row].state = state;
     if (state == MessageState::Failed)
         m_messages[row].progress = -1;
-    emit dataChanged(index(row), index(row));
+    emit dataChanged(index(row), index(row), {StateRole, ProgressRole});
     return true;
 }
 
-bool MessageModel::updateProgress(const QString &clientMsgId, int progress)
+bool MessageModel::updateProgress(const QString &senderId, const QString &clientMsgId, int progress)
 {
-    const int row = indexByClientId(clientMsgId);
+    const int row = indexBySenderClient(senderId, clientMsgId);
     if (row < 0)
         return false;
     m_messages[row].progress = progress;
-    emit dataChanged(index(row), index(row));
+    emit dataChanged(index(row), index(row), {ProgressRole});
     return true;
+}
+
+bool MessageModel::updateReceipt(const QString &conversationId, const QString &currentUserId,
+                                 const QString &deliveredSeq, const QString &readSeq)
+{
+    const quint64 delivered = seqValue(deliveredSeq);
+    const quint64 read = seqValue(readSeq);
+    bool changed = false;
+    for (int row = 0; row < m_messages.size(); ++row) {
+        ChatMessage &message = m_messages[row];
+        if (message.conversationId != conversationId || message.senderId != currentUserId)
+            continue;
+        const quint64 messageSeq = seqValue(message.seq);
+        if (messageSeq == 0)
+            continue;
+        MessageState next = message.state;
+        if (messageSeq <= read)
+            next = MessageState::Read;
+        else if (messageSeq <= delivered)
+            next = MessageState::Delivered;
+        if (next == message.state || message.state == MessageState::Failed)
+            continue;
+        message.state = next;
+        emit dataChanged(index(row), index(row), {StateRole});
+        changed = true;
+    }
+    return changed;
 }
 
 bool MessageModel::updateAttachmentLocalPath(const QString &attachmentId, const QString &localPath)
@@ -178,19 +248,32 @@ bool MessageModel::updateAttachmentLocalPath(const QString &attachmentId, const 
     return true;
 }
 
-const ChatMessage *MessageModel::findByClientId(const QString &clientMsgId) const
+const ChatMessage *MessageModel::findBySenderClient(const QString &senderId,
+                                                    const QString &clientMsgId) const
 {
-    const int row = indexByClientId(clientMsgId);
+    const int row = indexBySenderClient(senderId, clientMsgId);
     return row >= 0 ? &m_messages.at(row) : nullptr;
 }
 
-int MessageModel::indexByClientId(const QString &clientMsgId) const
+int MessageModel::indexBySenderClient(const QString &senderId, const QString &clientMsgId) const
 {
-    if (clientMsgId.isEmpty())
+    if (senderId.isEmpty() || clientMsgId.isEmpty())
         return -1;
-    for (int i = 0; i < m_messages.size(); ++i) {
-        if (m_messages.at(i).clientMsgId == clientMsgId)
-            return i;
+    for (int index = 0; index < m_messages.size(); ++index) {
+        if (m_messages.at(index).senderId == senderId
+            && m_messages.at(index).clientMsgId == clientMsgId)
+            return index;
+    }
+    return -1;
+}
+
+int MessageModel::indexByMessageId(const QString &messageId) const
+{
+    if (messageId.isEmpty())
+        return -1;
+    for (int index = 0; index < m_messages.size(); ++index) {
+        if (m_messages.at(index).id == messageId)
+            return index;
     }
     return -1;
 }
@@ -199,26 +282,41 @@ int MessageModel::indexByAttachmentId(const QString &attachmentId) const
 {
     if (attachmentId.isEmpty())
         return -1;
-    for (int i = 0; i < m_messages.size(); ++i) {
-        if (m_messages.at(i).attachmentId == attachmentId)
-            return i;
+    for (int index = 0; index < m_messages.size(); ++index) {
+        if (m_messages.at(index).attachmentId == attachmentId)
+            return index;
     }
     return -1;
 }
 
-void MessageModel::sortMessages()
+bool MessageModel::lessMessage(const ChatMessage &left, const ChatMessage &right)
 {
-    std::stable_sort(m_messages.begin(), m_messages.end(), [](const ChatMessage &left, const ChatMessage &right) {
-        const bool leftPending = left.seq.isEmpty();
-        const bool rightPending = right.seq.isEmpty();
-        if (leftPending != rightPending)
-            return !leftPending;
-        if (!leftPending) {
-            const quint64 leftSeq = seqValue(left.seq);
-            const quint64 rightSeq = seqValue(right.seq);
-            if (leftSeq != rightSeq)
-                return leftSeq < rightSeq;
-        }
+    const bool leftPending = left.seq.isEmpty();
+    const bool rightPending = right.seq.isEmpty();
+    if (leftPending != rightPending)
+        return !leftPending;
+    if (!leftPending) {
+        const quint64 leftSeq = seqValue(left.seq);
+        const quint64 rightSeq = seqValue(right.seq);
+        if (leftSeq != rightSeq)
+            return leftSeq < rightSeq;
+    }
+    if (left.createdAt != right.createdAt)
         return left.createdAt < right.createdAt;
-    });
+    if (left.senderId != right.senderId)
+        return left.senderId < right.senderId;
+    return left.clientMsgId < right.clientMsgId;
+}
+
+bool MessageModel::relocate(int row, int targetRow)
+{
+    if (row < 0 || targetRow < 0 || row >= m_messages.size() || targetRow >= m_messages.size()
+        || row == targetRow)
+        return false;
+    const int destination = targetRow > row ? targetRow + 1 : targetRow;
+    if (!beginMoveRows(QModelIndex(), row, row, QModelIndex(), destination))
+        return false;
+    m_messages.move(row, targetRow);
+    endMoveRows();
+    return true;
 }

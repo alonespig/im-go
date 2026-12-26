@@ -173,6 +173,13 @@ void WsClient::handleText(const QString &payload)
         emit messagePushed(message);
         return;
     }
+    if (type == QStringLiteral("receipt.changed")) {
+        emit receiptChanged(data.value(QStringLiteral("conversation_id")).toString(),
+                            data.value(QStringLiteral("user_id")).toString(),
+                            data.value(QStringLiteral("delivered_seq")).toString(),
+                            data.value(QStringLiteral("read_seq")).toString());
+        return;
+    }
     if (type == QStringLiteral("error")) {
         emit serverError(requestId,
                          data.value(QStringLiteral("code")).toInt(),

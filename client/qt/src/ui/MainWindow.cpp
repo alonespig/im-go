@@ -361,9 +361,21 @@ void MainWindow::setUploadProgress(int percent)
 }
 
 void MainWindow::updateConversationPreview(const QString &conversationId, const QString &preview,
-                                           const QDateTime &time, quint64 unreadIncrement)
+                                           const QDateTime &time, quint64 unreadIncrement,
+                                           const QString &seq)
 {
-    m_conversations->updatePreview(conversationId, preview, time, unreadIncrement);
+    m_conversations->updatePreview(conversationId, preview, time, unreadIncrement, seq);
+}
+
+void MainWindow::markConversationRead(const QString &conversationId, const QString &throughSeq)
+{
+    m_conversations->markRead(conversationId, throughSeq);
+}
+
+bool MainWindow::isConversationVisiblyActive() const
+{
+    return isVisible() && isActiveWindow() && !isMinimized()
+        && !m_selectedConversationId.isEmpty();
 }
 
 void MainWindow::handleLocalMessageCreated(const ChatMessage &message)

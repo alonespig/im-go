@@ -26,8 +26,11 @@ public:
     void replace(const QVector<ConversationSummary> &conversations);
     void clear();
     void updatePreview(const QString &conversationId, const QString &preview,
-                       const QDateTime &time, quint64 unreadIncrement = 0);
+                       const QDateTime &time, quint64 unreadIncrement = 0,
+                       const QString &seq = QString());
+    void markRead(const QString &conversationId, const QString &throughSeq);
     int rowOf(const QString &conversationId) const;
+    int typeOf(const QString &conversationId) const;
 
 private:
     QVector<ConversationSummary> m_conversations;

@@ -127,6 +127,8 @@ private slots:
         messages = store.listMessages(QStringLiteral("88"));
         QCOMPARE(messages.size(), 2);
         QCOMPARE(messages[1].localPath, savedPath);
+        QVERIFY2(store.markConversationRead(QStringLiteral("88"), QStringLiteral("2"), &error),
+                 qPrintable(error));
     }
 
     void migratesVersionOneMessageColumns()

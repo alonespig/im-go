@@ -30,31 +30,47 @@ ChatController::ChatController(WsClient *socket, HttpClient *http, LocalStore *s
     connect(m_socket, &WsClient::connectionStatusChanged, this, &ChatController::realtimeStatusChanged);
     connect(m_socket, &WsClient::messageAccepted, this,
             [this](const QString &clientMsgId, const QString &messageId, const QString &seq) {
+                if (!m_session->isAuthenticated())
+                    return;
+                const QString senderId = m_session->tokens().user.id;
                 QString error;
                 if (!m_store->markMessageAccepted(clientMsgId, messageId, seq, &error)) {
-                    emit sendFailed(clientMsgId, QStringLiteral("本地保存服务端确认失败：%1").arg(error), true);
+                    emit sendFailed(senderId, clientMsgId,
+                                    QStringLiteral("本地保存服务端确认失败：%1").arg(error), true);
                     return;
                 }
-                emit messageAccepted(clientMsgId, messageId, seq);
+                emit messageAccepted(senderId, clientMsgId, messageId, seq);
             });
     connect(m_socket, &WsClient::messagePushed, this, [this](const ChatMessage &message) {
         QString error;
-        if (!m_store->saveIncomingMessage(message, &error)) {
+        bool inserted = false;
+        if (!m_store->saveIncomingMessage(message, &error, true, &inserted)) {
             emit realtimeStatusChanged(QStringLiteral("消息落盘失败：%1").arg(error));
             return;
         }
-        emit messageReceived(message);
+        emit messageReceived(message, inserted);
     });
     connect(m_socket, &WsClient::serverError, this,
             [this](const QString &requestId, int, const QString &message, bool retryable) {
-                if (requestId.isEmpty())
+                if (requestId.isEmpty() || !m_session->isAuthenticated())
                     return;
+                const QString senderId = m_session->tokens().user.id;
                 QString ignored;
                 m_store->markMessageFailed(requestId, !retryable, &ignored);
-                emit sendFailed(requestId, message, retryable);
+                emit sendFailed(senderId, requestId, message, retryable);
             });
     connect(m_socket, &WsClient::transportError, this, [this](const QString &message) {
         emit realtimeStatusChanged(message);
+    });
+    connect(m_socket, &WsClient::receiptChanged, this, &ChatController::receiptChanged);
+    connect(m_session, &SessionManager::sessionChanged, this, [this]() {
+        const QString nextAccount = m_session->isAuthenticated()
+            ? m_session->tokens().user.id
+            : QString();
+        if (nextAccount != m_accountId) {
+            m_accountId = nextAccount;
+            ++m_accountGeneration;
+        }
     });
 }
 
@@ -85,7 +101,8 @@ void ChatController::sendText(const QString &conversationId, const QString &text
     message.state = MessageState::Pending;
     QString error;
     if (!m_store->savePendingMessage(message, &error)) {
-        emit sendFailed(message.clientMsgId, QStringLiteral("消息未能保存到本机：%1").arg(error), true);
+        emit sendFailed(message.senderId, message.clientMsgId,
+                        QStringLiteral("消息未能保存到本机：%1").arg(error), true);
         return;
     }
     emit localMessageCreated(message);
@@ -102,12 +119,17 @@ void ChatController::sendFile(const QString &conversationId, const QString &loca
         return;
     }
     const QString clientMsgId = QUuid::createUuid().toString(QUuid::WithoutBraces).toLower();
+    const quint64 generation = m_accountGeneration;
     emit uploadProgress(clientMsgId, 0);
     m_http->uploadFile(QStringLiteral("/api/v1/files/upload"), localFilePath,
-        [this, clientMsgId](qint64 received, qint64 total) {
+        [this, clientMsgId, generation](qint64 received, qint64 total) {
+            if (!generationMatches(generation))
+                return;
             emit uploadProgress(clientMsgId, total > 0 ? static_cast<int>(received * 100 / total) : 0);
         },
-        [this, clientMsgId, conversationId, localFilePath, info](const QJsonObject &attachment) {
+        [this, clientMsgId, conversationId, localFilePath, info, generation](const QJsonObject &attachment) {
+            if (!generationMatches(generation))
+                return;
             ChatMessage message;
             message.clientMsgId = clientMsgId;
             message.conversationId = conversationId;
@@ -130,7 +152,9 @@ void ChatController::sendFile(const QString &conversationId, const QString &loca
             emit uploadProgress(clientMsgId, 100);
             m_socket->sendAttachment(conversationId, clientMsgId, message.kind, message.attachmentId);
         },
-        [this, clientMsgId](int, const QString &message) {
+        [this, clientMsgId, generation](int, const QString &message) {
+            if (!generationMatches(generation))
+                return;
             emit uploadFailed(clientMsgId, message);
         });
 }
@@ -141,7 +165,7 @@ void ChatController::retryMessage(const ChatMessage &message)
         return;
     QString error;
     if (!m_store->markMessagePending(message.clientMsgId, &error)) {
-        emit sendFailed(message.clientMsgId, error, true);
+        emit sendFailed(message.senderId, message.clientMsgId, error, true);
         return;
     }
     if (message.kind == MessageKind::Text)
@@ -166,11 +190,16 @@ void ChatController::downloadAttachment(const QString &attachmentId, const QStri
 {
     if (!parseDecimalId(attachmentId) || destinationPath.isEmpty())
         return;
+    const quint64 generation = m_accountGeneration;
     m_http->downloadFile(QStringLiteral("/api/v1/files/%1/download").arg(attachmentId), destinationPath,
-        [this, attachmentId](qint64 received, qint64 total) {
+        [this, attachmentId, generation](qint64 received, qint64 total) {
+            if (!generationMatches(generation))
+                return;
             emit downloadProgress(attachmentId, received, total);
         },
-        [this, attachmentId](const QString &path) {
+        [this, attachmentId, generation](const QString &path) {
+            if (!generationMatches(generation))
+                return;
             QString error;
             if (!m_store->saveAttachmentLocalPath(attachmentId, path, &error)) {
                 emit downloadFailed(attachmentId, QStringLiteral("文件已保存，但本地缓存记录失败：%1").arg(error));
@@ -178,7 +207,14 @@ void ChatController::downloadAttachment(const QString &attachmentId, const QStri
             }
             emit downloadFinished(attachmentId, path);
         },
-        [this, attachmentId](int, const QString &message) {
+        [this, attachmentId, generation](int, const QString &message) {
+            if (!generationMatches(generation))
+                return;
             emit downloadFailed(attachmentId, message);
         });
+}
+
+bool ChatController::generationMatches(quint64 generation) const
+{
+    return generation == m_accountGeneration && m_session->isAuthenticated() && m_store->isOpen();
 }

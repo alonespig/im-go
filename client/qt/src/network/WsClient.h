@@ -28,6 +28,8 @@ signals:
     void messageAccepted(const QString &clientMsgId, const QString &messageId, const QString &seq);
     void messagePushed(const ChatMessage &message);
     void serverError(const QString &requestId, int code, const QString &message, bool retryable);
+    void receiptChanged(const QString &conversationId, const QString &userId,
+                        const QString &deliveredSeq, const QString &readSeq);
     void transportError(const QString &message);
     void authenticationRequired(const QString &message);
 

@@ -28,6 +28,7 @@ QString stateText(MessageState state)
     case MessageState::Pending: return QStringLiteral("发送中");
     case MessageState::Accepted: return QStringLiteral("已发送");
     case MessageState::Delivered: return QStringLiteral("已送达");
+    case MessageState::Read: return QStringLiteral("已读");
     case MessageState::Failed: return QStringLiteral("发送失败，点击重试");
     case MessageState::Received: return {};
     }

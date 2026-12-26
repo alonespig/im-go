@@ -28,7 +28,10 @@ public:
     QString selectedConversationId() const;
     void setUploadProgress(int percent);
     void updateConversationPreview(const QString &conversationId, const QString &preview,
-                                   const QDateTime &time, quint64 unreadIncrement = 0);
+                                   const QDateTime &time, quint64 unreadIncrement = 0,
+                                   const QString &seq = QString());
+    void markConversationRead(const QString &conversationId, const QString &throughSeq);
+    bool isConversationVisiblyActive() const;
     void handleLocalMessageCreated(const ChatMessage &message);
     void resetForAccountChange();
 

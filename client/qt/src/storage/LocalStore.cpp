@@ -611,6 +611,39 @@ bool LocalStore::saveAttachmentLocalPath(const QString &attachmentId, const QStr
     return true;
 }
 
+bool LocalStore::markConversationRead(const QString &conversationId, const QString &throughSeq,
+                                      QString *error)
+{
+    if (!isOpen() || !parseDecimalId(conversationId) || !parseDecimalId(throughSeq)) {
+        if (error)
+            *error = QStringLiteral("会话 ID 或已读序号无效");
+        return false;
+    }
+    QSqlDatabase database = QSqlDatabase::database(m_connectionName, false);
+    QSqlQuery lookup(database);
+    lookup.prepare(QStringLiteral("SELECT read_seq FROM local_conversations WHERE conv_id = ?"));
+    lookup.addBindValue(conversationId);
+    if (!lookup.exec() || !lookup.next()) {
+        if (error)
+            *error = lookup.lastError().isValid() ? lookup.lastError().text()
+                                                  : QStringLiteral("找不到本地会话");
+        return false;
+    }
+    const QString readSeq = maxDecimalText(lookup.value(0).toString(), throughSeq);
+    lookup.finish();
+    QSqlQuery update(database);
+    update.prepare(QStringLiteral(
+        "UPDATE local_conversations SET read_seq = ?, unread_count = 0 WHERE conv_id = ?"));
+    update.addBindValue(readSeq);
+    update.addBindValue(conversationId);
+    if (!update.exec()) {
+        if (error)
+            *error = update.lastError().text();
+        return false;
+    }
+    return update.numRowsAffected() == 1;
+}
+
 QString LocalStore::lastContiguousSeq(const QString &conversationId, const QString &joinedSeq) const
 {
     if (!isOpen())
@@ -722,6 +755,8 @@ QVector<ChatMessage> LocalStore::listMessages(const QString &conversationId) con
             message.state = MessageState::Accepted;
         else if (state == QStringLiteral("delivered"))
             message.state = MessageState::Delivered;
+        else if (state == QStringLiteral("read"))
+            message.state = MessageState::Read;
         else if (state == QStringLiteral("received"))
             message.state = MessageState::Received;
         else if (state == QStringLiteral("failed"))

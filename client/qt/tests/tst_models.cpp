@@ -28,7 +28,8 @@ private slots:
         QCOMPARE(model.rowCount(), 2);
         QCOMPARE(model.index(0).data(MessageModel::SeqRole).toString(), QStringLiteral("10"));
 
-        QVERIFY(model.updateAccepted(QStringLiteral("client-pending"), QStringLiteral("3"), QStringLiteral("9")));
+        QVERIFY(model.updateAccepted(QStringLiteral("1"), QStringLiteral("client-pending"),
+                                     QStringLiteral("3"), QStringLiteral("9")));
         QCOMPARE(model.index(0).data(MessageModel::SeqRole).toString(), QStringLiteral("9"));
         QCOMPARE(model.index(1).data(MessageModel::SeqRole).toString(), QStringLiteral("10"));
         QCOMPARE(static_cast<MessageState>(model.index(0).data(MessageModel::StateRole).toInt()),
@@ -50,10 +51,72 @@ private slots:
         model.upsert(file);
         QCOMPARE(model.index(0).data(MessageModel::KindRole).toInt(), static_cast<int>(MessageKind::File));
         QCOMPARE(model.index(0).data(MessageModel::FileNameRole).toString(), QStringLiteral("报告.pdf"));
-        QVERIFY(model.updateProgress(QStringLiteral("file-1"), 80));
+        QVERIFY(model.updateProgress(QStringLiteral("1"), QStringLiteral("file-1"), 80));
         QCOMPARE(model.index(0).data(MessageModel::ProgressRole).toInt(), 80);
-        QVERIFY(model.updateState(QStringLiteral("file-1"), MessageState::Failed));
+        QVERIFY(model.updateState(QStringLiteral("1"), QStringLiteral("file-1"), MessageState::Failed));
         QCOMPARE(model.index(0).data(MessageModel::ProgressRole).toInt(), -1);
+    }
+
+    void deduplicatesBySenderAndMovesAcceptedMessageInOrder()
+    {
+        MessageModel model;
+        ChatMessage pending;
+        pending.clientMsgId = QStringLiteral("shared-client-id");
+        pending.senderId = QStringLiteral("1");
+        pending.createdAt = QDateTime::currentDateTimeUtc();
+        pending.state = MessageState::Pending;
+        model.upsert(pending);
+
+        ChatMessage remote = pending;
+        remote.id = QStringLiteral("20");
+        remote.seq = QStringLiteral("2");
+        remote.senderId = QStringLiteral("2");
+        remote.state = MessageState::Received;
+        model.upsert(remote);
+        QCOMPARE(model.rowCount(), 2);
+
+        QVERIFY(model.updateAccepted(QStringLiteral("1"), QStringLiteral("shared-client-id"),
+                                     QStringLiteral("21"), QStringLiteral("10")));
+        QCOMPARE(model.index(0).data(MessageModel::SeqRole).toString(), QStringLiteral("2"));
+        QCOMPARE(model.index(1).data(MessageModel::SeqRole).toString(), QStringLiteral("10"));
+        QVERIFY(model.findBySenderClient(QStringLiteral("1"), QStringLiteral("shared-client-id")));
+        QVERIFY(model.findBySenderClient(QStringLiteral("2"), QStringLiteral("shared-client-id")));
+
+        ChatMessage duplicateHistory = pending;
+        duplicateHistory.id = QStringLiteral("21");
+        duplicateHistory.seq = QStringLiteral("10");
+        duplicateHistory.state = MessageState::Received;
+        model.upsert(duplicateHistory);
+        QCOMPARE(static_cast<MessageState>(model.index(1).data(MessageModel::StateRole).toInt()),
+                 MessageState::Accepted);
+        QCOMPARE(model.rowCount(), 2);
+    }
+
+    void appliesDeliveredAndReadReceiptsMonotonically()
+    {
+        MessageModel model;
+        for (int seq = 1; seq <= 2; ++seq) {
+            ChatMessage message;
+            message.id = QString::number(seq + 10);
+            message.clientMsgId = QStringLiteral("out-%1").arg(seq);
+            message.conversationId = QStringLiteral("7");
+            message.senderId = QStringLiteral("1");
+            message.seq = QString::number(seq);
+            message.state = MessageState::Accepted;
+            model.upsert(message);
+        }
+        QVERIFY(model.updateReceipt(QStringLiteral("7"), QStringLiteral("1"),
+                                    QStringLiteral("1"), QStringLiteral("0")));
+        QCOMPARE(static_cast<MessageState>(model.index(0).data(MessageModel::StateRole).toInt()),
+                 MessageState::Delivered);
+        QVERIFY(model.updateReceipt(QStringLiteral("7"), QStringLiteral("1"),
+                                    QStringLiteral("2"), QStringLiteral("2")));
+        QCOMPARE(static_cast<MessageState>(model.index(1).data(MessageModel::StateRole).toInt()),
+                 MessageState::Read);
+        QVERIFY(!model.updateReceipt(QStringLiteral("7"), QStringLiteral("1"),
+                                     QStringLiteral("1"), QStringLiteral("1")));
+        QCOMPARE(static_cast<MessageState>(model.index(1).data(MessageModel::StateRole).toInt()),
+                 MessageState::Read);
     }
 
     void usesGroupNameAndFallbackWithoutInternalIds()
@@ -68,11 +131,52 @@ private slots:
         unnamed.id = QStringLiteral("9");
         unnamed.type = 2;
         model.replace({group, unnamed});
-        QCOMPARE(model.index(0).data(ConversationModel::PeerNameRole).toString(),
+        QCOMPARE(model.index(model.rowOf(QStringLiteral("8"))).data(ConversationModel::PeerNameRole).toString(),
                  QStringLiteral("研发讨论"));
-        QCOMPARE(model.index(1).data(ConversationModel::PeerNameRole).toString(),
+        QCOMPARE(model.index(model.rowOf(QStringLiteral("9"))).data(ConversationModel::PeerNameRole).toString(),
                  QStringLiteral("未命名群聊"));
-        QCOMPARE(model.rowOf(QStringLiteral("9")), 1);
+        QVERIFY(model.rowOf(QStringLiteral("9")) >= 0);
+    }
+
+    void ordersConversationsIncrementallyAndRejectsStalePreview()
+    {
+        ConversationModel model;
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        ConversationSummary older;
+        older.id = QStringLiteral("1");
+        older.peerName = QStringLiteral("Older");
+        older.lastSeq = 5;
+        older.lastMessage = QStringLiteral("旧消息");
+        older.lastMessageAt = now.addSecs(-60);
+        ConversationSummary newer = older;
+        newer.id = QStringLiteral("2");
+        newer.peerName = QStringLiteral("Newer");
+        newer.lastMessage = QStringLiteral("新消息");
+        newer.lastMessageAt = now;
+        model.replace({older, newer});
+        QCOMPARE(model.index(0).data(ConversationModel::ConversationIdRole).toString(), QStringLiteral("2"));
+
+        model.updatePreview(QStringLiteral("1"), QStringLiteral("刚收到"), now.addSecs(60), 1, QStringLiteral("6"));
+        QCOMPARE(model.index(0).data(ConversationModel::ConversationIdRole).toString(), QStringLiteral("1"));
+        QCOMPARE(model.index(0).data(ConversationModel::UnreadRole).toULongLong(), quint64(1));
+
+        model.updatePreview(QStringLiteral("1"), QStringLiteral("乱序旧消息"), now, 1, QStringLiteral("4"));
+        QCOMPARE(model.index(0).data(ConversationModel::PreviewRole).toString(), QStringLiteral("刚收到"));
+        QCOMPARE(model.index(0).data(ConversationModel::UnreadRole).toULongLong(), quint64(1));
+
+        model.markRead(QStringLiteral("1"), QStringLiteral("6"));
+        QCOMPARE(model.index(0).data(ConversationModel::UnreadRole).toULongLong(), quint64(0));
+        ConversationSummary stale = older;
+        stale.lastMessage = QStringLiteral("过期摘要");
+        stale.unreadCount = 0;
+        model.replace({stale, newer});
+        QCOMPARE(model.rowOf(QStringLiteral("1")) >= 0
+                     ? model.index(model.rowOf(QStringLiteral("1"))).data(ConversationModel::PreviewRole).toString()
+                     : QString(),
+                 QStringLiteral("刚收到"));
+        QCOMPARE(model.index(model.rowOf(QStringLiteral("1")))
+                     .data(ConversationModel::UnreadRole).toULongLong(),
+                 quint64(0));
     }
 };
 

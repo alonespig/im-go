@@ -43,6 +43,7 @@ enum class MessageState {
     Pending,
     Accepted,
     Delivered,
+    Read,
     Received,
     Failed,
 };

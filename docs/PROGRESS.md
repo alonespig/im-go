@@ -577,3 +577,30 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 提交：`feat(client): 补齐附件授权元数据与安全下载`。
 - 本机隔离 MySQL 13306 未监听，因此新增真实仓储集成断言未在本轮重新执行；普通单元测试与编译路径均通过。
 - 下一阶段为 UI-03：消息状态单调、去重、未读与真实已读 ACK、增量会话排序和账号异步回调隔离。
+
+## M8 后续 — UI-03 消息可靠体验
+
+### 已完成并验证
+
+- `MessageModel` 改为按权威 `message_id` 或 `(sender_id, client_msg_id)` 合并，两个发送者复用同一 UUID 不再互相覆盖；新消息按十进制 seq 数值定位插入，pending 收到 accepted 或历史补拉导致位置变化时使用 `beginMoveRows/endMoveRows`，不再默认追加或只发错误行信号。
+- 消息状态合并单调：补拉得到的 `received` 不会覆盖本机 `accepted/delivered/read`，accepted 不会把已送达/已读降级；本地持久化、失败重试、进度与账号级复合键保持一致。
+- WebSocket 新增 `receipt.changed` 解析；单聊中对方真实 delivered/read 回执会按 seq 单调更新自己已发送消息为“已送达/已读”，群聊首版不虚构全员送达清单。
+- `LocalStore::saveIncomingMessage` 返回是否首次插入；只有首次落盘的新对方消息才增加未读。重复 push、历史回放和自己的消息不重复累计未读。
+- `ConversationModel::replace` 改为按会话 ID 增量插入、删除、移动与更新；`last_seq` 较旧的摘要不能回退最后消息和时间，较低 `last_read_seq` 的旧响应不能把已读角标重新变为未读。新消息使会话按最近活动移动到正确位置并保持当前行 ID。
+- 新增统一确认路径：消息首次落盘后按 SQLite 连续游标发送 `message.delivered`；当前会话位于前台、窗口已激活且未最小化时，再本地清未读并发送 `message.read`。切换会话、应用重新激活、重连同步完成后都会走同一路径，不直接拿服务端聚合游标冒充新设备本地游标。
+- `ChatController` 上传/下载异步回调绑定账号代次；仅同一账号 token 刷新不取消任务，退出或切换账号后的旧进度、成功与失败回调均被忽略，不再污染下一账号界面。
+- 新增模型测试覆盖复合键碰撞、accepted 跨序移动、Received 不降级、delivered/read 单调、会话增量重排、乱序摘要拒绝、已读后旧摘要不回退未读；SQLite 测试新增已读事务返回验证。
+
+### 实际执行命令与结果
+
+| 命令 | 结果 |
+| --- | --- |
+| `cmake --build client/qt/build-qt6 -j 4` | 成功 |
+| `ctest --test-dir client/qt/build-qt6 --output-on-failure` | 4/4 通过 |
+| Qt 审查 linter（工作区差异 588 行） | 0 findings |
+| `git diff --check` | 无输出 |
+
+### 提交与后续
+
+- 提交：`fix(client): 强化消息状态与同步可靠性`。
+- 下一阶段为 UI-04：统一窗口视觉 token、导航与头像、消息分组和时间分隔、紧凑编辑器、搜索入口与连接状态层级。

@@ -35,17 +35,21 @@ public:
     void replace(const QVector<ChatMessage> &messages);
     void clear();
     bool upsert(const ChatMessage &message);
-    bool updateAccepted(const QString &clientMsgId, const QString &messageId,
+    bool updateAccepted(const QString &senderId, const QString &clientMsgId, const QString &messageId,
                         const QString &seq, const QDateTime &createdAt = {});
-    bool updateState(const QString &clientMsgId, MessageState state);
-    bool updateProgress(const QString &clientMsgId, int progress);
+    bool updateState(const QString &senderId, const QString &clientMsgId, MessageState state);
+    bool updateProgress(const QString &senderId, const QString &clientMsgId, int progress);
+    bool updateReceipt(const QString &conversationId, const QString &currentUserId,
+                       const QString &deliveredSeq, const QString &readSeq);
     bool updateAttachmentLocalPath(const QString &attachmentId, const QString &localPath);
-    const ChatMessage *findByClientId(const QString &clientMsgId) const;
+    const ChatMessage *findBySenderClient(const QString &senderId, const QString &clientMsgId) const;
 
 private:
-    int indexByClientId(const QString &clientMsgId) const;
+    int indexBySenderClient(const QString &senderId, const QString &clientMsgId) const;
+    int indexByMessageId(const QString &messageId) const;
     int indexByAttachmentId(const QString &attachmentId) const;
-    void sortMessages();
+    static bool lessMessage(const ChatMessage &left, const ChatMessage &right);
+    bool relocate(int row, int targetRow);
 
     QVector<ChatMessage> m_messages;
 };

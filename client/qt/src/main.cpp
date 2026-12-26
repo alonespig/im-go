@@ -25,6 +25,7 @@
 #include <QDesktopServices>
 #include <QMessageBox>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 
 int main(int argc, char *argv[])
@@ -68,6 +69,22 @@ int main(int argc, char *argv[])
     GroupDialog groupDialog(&social, &session, &mainWindow);
     SettingsDialog settingsDialog(&mainWindow);
     bool firstRealtimeReady = true;
+    auto acknowledgeConversation = [&](const QString &conversationId, bool markRead) {
+        if (!localStore.isOpen() || !realtime.isReady() || conversationId.isEmpty())
+            return;
+        const QString cursor = localStore.lastContiguousSeq(conversationId, QStringLiteral("0"));
+        if (!parseDecimalId(cursor))
+            return;
+        realtime.sendDelivered(conversationId, cursor);
+        if (!markRead || !mainWindow.isConversationVisiblyActive()
+            || conversationId != mainWindow.selectedConversationId())
+            return;
+        QString error;
+        if (!localStore.markConversationRead(conversationId, cursor, &error))
+            return;
+        mainWindow.markConversationRead(conversationId, cursor);
+        realtime.sendRead(conversationId, cursor);
+    };
 
     QObject::connect(&loginWindow, &LoginWindow::loginRequested, &auth, &AuthController::login);
     QObject::connect(&loginWindow, &LoginWindow::registerRequested, &auth, &AuthController::registerAccount);
@@ -105,39 +122,56 @@ int main(int argc, char *argv[])
         auth.logout();
     });
     QObject::connect(&chat, &ChatController::messageReceived, &sync,
-                     [&sync](const ChatMessage &message) {
+                     [&sync](const ChatMessage &message, bool) {
                          sync.detectSequenceGap(message.conversationId, message.seq);
                      });
     QObject::connect(&mainWindow, &MainWindow::messageSendRequested, &chat, &ChatController::sendText);
     QObject::connect(&mainWindow, &MainWindow::conversationSelected, &mainWindow, [&](const QString &conversationId) {
         messages.replace(localStore.listMessages(conversationId));
+        QTimer::singleShot(0, &mainWindow, [&, conversationId]() {
+            acknowledgeConversation(conversationId, true);
+        });
     });
     QObject::connect(&chat, &ChatController::localMessageCreated, &mainWindow, [&](const ChatMessage &message) {
         if (message.conversationId == mainWindow.selectedConversationId())
             messages.upsert(message);
         mainWindow.handleLocalMessageCreated(message);
         const QString preview = messagePreview(message);
-        mainWindow.updateConversationPreview(message.conversationId, preview, message.createdAt, 0);
+        mainWindow.updateConversationPreview(message.conversationId, preview, message.createdAt,
+                                             0, message.seq);
     });
-    QObject::connect(&chat, &ChatController::messageReceived, &mainWindow, [&](const ChatMessage &message) {
+    QObject::connect(&chat, &ChatController::messageReceived, &mainWindow, [&](const ChatMessage &message, bool inserted) {
         if (message.conversationId == mainWindow.selectedConversationId())
             messages.upsert(message);
         const QString preview = messagePreview(message);
+        const bool readingCurrent = inserted && message.senderId != session.tokens().user.id
+            && message.conversationId == mainWindow.selectedConversationId()
+            && mainWindow.isConversationVisiblyActive();
         mainWindow.updateConversationPreview(message.conversationId, preview, message.createdAt,
-                                             message.conversationId == mainWindow.selectedConversationId() ? 0 : 1);
+                                             inserted && !readingCurrent
+                                                 && message.senderId != session.tokens().user.id ? 1 : 0,
+                                             message.seq);
+        if (inserted)
+            acknowledgeConversation(message.conversationId, readingCurrent);
     });
     QObject::connect(&chat, &ChatController::messageAccepted, &mainWindow,
-                     [&](const QString &clientMsgId, const QString &messageId, const QString &seq) {
-                         messages.updateAccepted(clientMsgId, messageId, seq);
+                     [&](const QString &senderId, const QString &clientMsgId,
+                         const QString &messageId, const QString &seq) {
+                         messages.updateAccepted(senderId, clientMsgId, messageId, seq);
                      });
     QObject::connect(&chat, &ChatController::sendFailed, &mainWindow,
-                     [&](const QString &clientMsgId, const QString &message, bool retryable) {
-                         messages.updateState(clientMsgId, retryable ? MessageState::Pending : MessageState::Failed);
+                     [&](const QString &senderId, const QString &clientMsgId,
+                         const QString &message, bool retryable) {
+                         messages.updateState(senderId, clientMsgId,
+                                              retryable ? MessageState::Pending : MessageState::Failed);
                          mainWindow.setRealtimeStatus(message);
                      });
     QObject::connect(&sync, &SyncManager::messagesStored, &mainWindow, [&](const QString &conversationId) {
-        if (conversationId == mainWindow.selectedConversationId())
+        if (conversationId == mainWindow.selectedConversationId()) {
             messages.replace(localStore.listMessages(conversationId));
+            if (mainWindow.isConversationVisiblyActive())
+                acknowledgeConversation(conversationId, true);
+        }
     });
     QObject::connect(&sync, &SyncManager::reconnectSyncCompleted, &chat, &ChatController::resendPending);
     QObject::connect(&mainWindow, &MainWindow::attachmentSendRequested, &chat, &ChatController::sendFile);
@@ -178,8 +212,22 @@ int main(int argc, char *argv[])
                      });
     QObject::connect(&mainWindow, &MainWindow::retryRequested, &chat, &ChatController::retryMessage);
     QObject::connect(&mainWindow, &MainWindow::retryRequested, &mainWindow, [&](const ChatMessage &message) {
-        messages.updateState(message.clientMsgId, MessageState::Pending);
+        messages.updateState(message.senderId, message.clientMsgId, MessageState::Pending);
     });
+    QObject::connect(&chat, &ChatController::receiptChanged, &mainWindow,
+                     [&](const QString &conversationId, const QString &readerId,
+                         const QString &deliveredSeq, const QString &readSeq) {
+                         if (conversations.typeOf(conversationId) != 1
+                             || readerId == session.tokens().user.id)
+                             return;
+                         messages.updateReceipt(conversationId, session.tokens().user.id,
+                                                deliveredSeq, readSeq);
+                     });
+    QObject::connect(&application, &QGuiApplication::applicationStateChanged, &mainWindow,
+                     [&](Qt::ApplicationState state) {
+                         if (state == Qt::ApplicationActive && mainWindow.isConversationVisiblyActive())
+                             acknowledgeConversation(mainWindow.selectedConversationId(), true);
+                     });
     QObject::connect(&mainWindow, &MainWindow::contactsRequested, &contactsDialog, [&]() {
         contactsDialog.refresh();
         contactsDialog.show();

@@ -28,6 +28,8 @@ public:
     bool saveConversationSummary(const ConversationSummary &summary, QString *error = nullptr);
     bool saveAttachmentLocalPath(const QString &attachmentId, const QString &localPath,
                                  QString *error = nullptr);
+    bool markConversationRead(const QString &conversationId, const QString &throughSeq,
+                              QString *error = nullptr);
     QString lastContiguousSeq(const QString &conversationId, const QString &joinedSeq) const;
     QVector<ChatMessage> listMessages(const QString &conversationId) const;
     QVector<ChatMessage> pendingMessages(int limit = 100) const;

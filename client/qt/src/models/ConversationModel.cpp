@@ -1,5 +1,10 @@
 #include "models/ConversationModel.h"
 
+#include "protocol/Protocol.h"
+
+#include <QSet>
+#include <algorithm>
+
 namespace {
 QString conversationTitle(const ConversationSummary &item)
 {
@@ -12,6 +17,36 @@ QString conversationTitle(const ConversationSummary &item)
     if (!item.peerId.isEmpty())
         return QStringLiteral("用户 %1").arg(item.peerId.right(6));
     return QStringLiteral("未命名会话");
+}
+
+bool summaryNewer(const ConversationSummary &left, const ConversationSummary &right)
+{
+    if (left.lastMessageAt != right.lastMessageAt)
+        return left.lastMessageAt > right.lastMessageAt;
+    return left.id > right.id;
+}
+
+ConversationSummary mergedSummary(const ConversationSummary &existing,
+                                  const ConversationSummary &incoming)
+{
+    ConversationSummary result = incoming;
+    if (existing.lastSeq > incoming.lastSeq) {
+        result.lastSeq = existing.lastSeq;
+        result.lastMessage = existing.lastMessage;
+        result.lastMessageAt = existing.lastMessageAt;
+        result.unreadCount = existing.unreadCount;
+    }
+    if (existing.lastReadSeq > incoming.lastReadSeq)
+        result.unreadCount = existing.unreadCount;
+    result.lastReadSeq = qMax(existing.lastReadSeq, incoming.lastReadSeq);
+    result.lastSeq = qMax(existing.lastSeq, incoming.lastSeq);
+    if (result.name.isEmpty())
+        result.name = existing.name;
+    if (result.peerName.isEmpty())
+        result.peerName = existing.peerName;
+    if (result.peerId.isEmpty())
+        result.peerId = existing.peerId;
+    return result;
 }
 }
 
@@ -29,7 +64,7 @@ QVariant ConversationModel::data(const QModelIndex &index, int role) const
 {
     if (!index.isValid() || index.row() < 0 || index.row() >= m_conversations.size())
         return {};
-    const ConversationSummary &item = m_conversations[index.row()];
+    const ConversationSummary &item = m_conversations.at(index.row());
     switch (role) {
     case Qt::DisplayRole:
     case PeerNameRole:
@@ -53,32 +88,101 @@ QVariant ConversationModel::data(const QModelIndex &index, int role) const
 
 void ConversationModel::replace(const QVector<ConversationSummary> &conversations)
 {
-    beginResetModel();
-    m_conversations = conversations;
-    endResetModel();
+    QVector<ConversationSummary> incoming = conversations;
+    std::stable_sort(incoming.begin(), incoming.end(), summaryNewer);
+    QSet<QString> incomingIds;
+    for (const ConversationSummary &item : incoming)
+        incomingIds.insert(item.id);
+
+    for (int row = m_conversations.size() - 1; row >= 0; --row) {
+        if (incomingIds.contains(m_conversations.at(row).id))
+            continue;
+        beginRemoveRows(QModelIndex(), row, row);
+        m_conversations.removeAt(row);
+        endRemoveRows();
+    }
+
+    for (int target = 0; target < incoming.size(); ++target) {
+        const ConversationSummary &incomingItem = incoming.at(target);
+        const int row = rowOf(incomingItem.id);
+        ConversationSummary merged = row >= 0
+            ? mergedSummary(m_conversations.at(row), incomingItem)
+            : incomingItem;
+        if (row < 0) {
+            beginInsertRows(QModelIndex(), target, target);
+            m_conversations.insert(target, merged);
+            endInsertRows();
+        } else {
+            if (row != target) {
+                const int destination = target > row ? target + 1 : target;
+                beginMoveRows(QModelIndex(), row, row, QModelIndex(), destination);
+                m_conversations.move(row, target);
+                endMoveRows();
+            }
+            m_conversations[target] = merged;
+        }
+        emit dataChanged(index(target), index(target));
+    }
 }
 
 void ConversationModel::clear()
 {
+    if (m_conversations.isEmpty())
+        return;
     beginResetModel();
     m_conversations.clear();
     endResetModel();
 }
 
 void ConversationModel::updatePreview(const QString &conversationId, const QString &preview,
-                                      const QDateTime &time, quint64 unreadIncrement)
+                                      const QDateTime &time, quint64 unreadIncrement,
+                                      const QString &seq)
 {
-    for (int row = 0; row < m_conversations.size(); ++row) {
-        ConversationSummary &item = m_conversations[row];
-        if (item.id != conversationId)
-            continue;
-        item.lastMessage = preview;
-        item.lastMessageAt = time;
-        if (unreadIncrement > 0)
-            item.unreadCount += unreadIncrement;
-        emit dataChanged(index(row), index(row), {PreviewRole, LastTimeRole, UnreadRole});
+    const int row = rowOf(conversationId);
+    if (row < 0)
         return;
+    ConversationSummary updated = m_conversations.at(row);
+    quint64 incomingSeq = 0;
+    if (!seq.isEmpty()) {
+        if (!parseDecimalId(seq, &incomingSeq) || incomingSeq <= updated.lastSeq)
+            return;
+        updated.lastSeq = incomingSeq;
     }
+    if (!time.isValid() || time >= updated.lastMessageAt) {
+        updated.lastMessage = preview;
+        updated.lastMessageAt = time;
+    }
+    updated.unreadCount += unreadIncrement;
+
+    QVector<ConversationSummary> ordered = m_conversations;
+    ordered[row] = updated;
+    std::stable_sort(ordered.begin(), ordered.end(), summaryNewer);
+    int target = 0;
+    for (; target < ordered.size(); ++target) {
+        if (ordered.at(target).id == conversationId)
+            break;
+    }
+    target = qBound(0, target, m_conversations.size() - 1);
+    if (target != row) {
+        const int destination = target > row ? target + 1 : target;
+        beginMoveRows(QModelIndex(), row, row, QModelIndex(), destination);
+        m_conversations.move(row, target);
+        endMoveRows();
+    }
+    m_conversations[target] = updated;
+    emit dataChanged(index(target), index(target));
+}
+
+void ConversationModel::markRead(const QString &conversationId, const QString &throughSeq)
+{
+    const int row = rowOf(conversationId);
+    quint64 through = 0;
+    if (row < 0 || !parseDecimalId(throughSeq, &through))
+        return;
+    ConversationSummary &item = m_conversations[row];
+    item.lastReadSeq = qMax(item.lastReadSeq, through);
+    item.unreadCount = 0;
+    emit dataChanged(index(row), index(row), {UnreadRole});
 }
 
 int ConversationModel::rowOf(const QString &conversationId) const
@@ -88,4 +192,10 @@ int ConversationModel::rowOf(const QString &conversationId) const
             return row;
     }
     return -1;
+}
+
+int ConversationModel::typeOf(const QString &conversationId) const
+{
+    const int row = rowOf(conversationId);
+    return row >= 0 ? m_conversations.at(row).type : 0;
 }
