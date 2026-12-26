@@ -1,5 +1,7 @@
 # Local credentials and generated configuration — never commit real secrets.
 /server/config.yaml
+server.ini
+IM-Go-Setup-*.exe
 *.local.yaml
 .env
 .env.*

@@ -15,6 +15,22 @@ class RegistrationTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void serverSettingsLink()
+    {
+        LoginWindow window;
+        QSignalSpy requested(&window, &LoginWindow::serverSettingsRequested);
+        for (auto *button : window.findChildren<QPushButton *>()) {
+            if (button->text() == QStringLiteral("服务器设置")) {
+                window.setBusy(true);
+                button->click();
+                QCOMPARE(requested.count(), 0);
+                window.setBusy(false);
+                button->click();
+            }
+        }
+        QCOMPARE(requested.count(), 1);
+    }
+
     void chooseAndRemoveAvatar()
     {
         Theme::apply();

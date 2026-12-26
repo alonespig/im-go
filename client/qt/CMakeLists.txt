@@ -25,6 +25,7 @@ set(GOIM_CLIENT_SOURCES
     src/protocol/Protocol.cpp
     src/protocol/FileNames.h
     src/protocol/FileNames.cpp
+    src/network/ServerAddress.h
     src/network/HttpClient.h
     src/network/HttpClient.cpp
     src/network/WsClient.h

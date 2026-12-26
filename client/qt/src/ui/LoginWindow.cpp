@@ -76,7 +76,14 @@ QWidget *LoginWindow::createLoginPage()
     layout->addWidget(m_loginPassword);
     layout->addSpacing(10);
     layout->addWidget(m_loginButton);
-    layout->addWidget(registerLink, 0, Qt::AlignHCenter);
+    auto *serverLink = new QPushButton(QStringLiteral("服务器设置"), page);
+    serverLink->setObjectName(QStringLiteral("linkButton"));
+    auto *links = new QHBoxLayout;
+    links->addWidget(registerLink);
+    links->addStretch();
+    links->addWidget(serverLink);
+    layout->addLayout(links);
+    connect(serverLink, &QPushButton::clicked, this, &LoginWindow::serverSettingsRequested);
     layout->addStretch();
 
     connect(m_loginButton, &QPushButton::clicked, this, &LoginWindow::submitLogin);

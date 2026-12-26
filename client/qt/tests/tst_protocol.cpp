@@ -1,3 +1,4 @@
+#include "network/ServerAddress.h"
 #include "protocol/FileNames.h"
 #include "protocol/Protocol.h"
 
@@ -10,6 +11,30 @@ class ProtocolTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void serverAddressSelection()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto file = dir.filePath("server.ini");
+        const auto local = ServerAddress::load(file);
+        QCOMPARE(ServerAddress::storageName(local), QStringLiteral("GoIM"));
+        QFile installed(file);
+        QVERIFY(installed.open(QIODevice::WriteOnly));
+        installed.write("[network]\r\nserver=https://im.example.com:443/\r\n");
+        installed.close();
+        QCOMPARE(ServerAddress::load(file), QUrl("https://im.example.com"));
+        const auto remote = ServerAddress::parse("https://im.example.com:8443/chat/");
+        QCOMPARE(remote.toString(), QStringLiteral("https://im.example.com:8443/chat"));
+        QVERIFY(ServerAddress::save(file, remote));
+        QCOMPARE(ServerAddress::load(file), remote);
+        QCOMPARE(ServerAddress::load(file, "http://127.0.0.1:8080/"), local);
+        QCOMPARE(ServerAddress::load(file), remote);
+        QVERIFY(ServerAddress::storageName(remote) != ServerAddress::storageName(local));
+        for (const auto &bad : {"", "im.test", "ws://im.test", "https://", "http://im.test:0", "http://im.test:",
+                                "https://im.test:99999", "https://a:b@im.test", "http://a?b", "https://a#b"})
+            QVERIFY2(ServerAddress::parse(bad).isEmpty(), bad);
+    }
+
     void acceptsCanonicalDecimalId()
     {
         quint64 value = 0;

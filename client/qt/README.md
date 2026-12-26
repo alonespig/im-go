@@ -55,6 +55,22 @@ ctest --test-dir client/qt/build --output-on-failure
 .\client\qt\build\IM-Go.exe --server http://127.0.0.1:8080
 ```
 
+## Windows x64 安装包
+
+在已配置的开发机上双击 [package-windows.cmd](../../scripts/package-windows.cmd)。脚本构建 Release、执行 Qt 测试、收集运行库与许可文件，再调用 [Inno Setup 脚本](installer/IM-Go.iss)。成功后从 `runtime\releases` 取出 `IM-Go-Setup-<版本>-x64.exe` 与同名 `.sha256`。版本号来自本工程 `CMakeLists.txt` 中的 `project(... VERSION ...)`，相同版本再次打包会更新同名文件。
+
+构建机需要 CMake、MSYS2 MinGW64 的 GCC、Make、binutils、Qt 6.8 以上（含 Test、SVG、WebSockets、SQLite 插件）及带简体中文语言文件的 [Inno Setup 7](https://jrsoftware.org/isdl.php)。脚本优先查找本机 `runtime\tools\InnoSetup\ISCC.exe`，也可指定本机工具路径。
+
+```powershell
+.\scripts\package-windows.cmd -QtRoot "C:\msys64\mingw64" -Iscc "C:\Program Files\Inno Setup 7\ISCC.exe"
+```
+
+- 安装包只包含桌面客户端及其运行依赖。Go 服务端须单独运行。安装和升级前请退出正在使用该安装目录的客户端。
+- 默认安装到当前用户的 `%LOCALAPPDATA%\Programs\IM-Go`。安装时填写服务端根地址，例如 `https://im.example.com`。仅在服务端运行于同一台电脑时保留 `http://127.0.0.1:8080`。支持路径前缀，无需追加 `/ws`。无交互安装可传入 `/VERYSILENT /NORESTART /SERVER=https://im.example.com`。
+- 登录页点“服务器设置”，填写地址并保存。切换地址会重启客户端，其他已打开的客户端需自行重启。启动时优先使用本次命令行 `--server`，其次读取程序旁的 `server.ini` 中 `[network]` 下的 `server`，缺省使用本机地址。覆盖安装时默认沿用原地址。
+- 服务器地址不同会使用独立的本机设置与聊天缓存。默认地址保留原有数据目录。以前通过 `--server` 连接其他地址的旧缓存不会自动迁移。卸载保留地址文件与用户数据。
+- 脚本只在本地构建，无上传步骤。安装包、校验文件、工具目录和本机地址配置由 Git 忽略。当前产物没有代码签名。
+
 ## 当前验证结果
 
 2026-12-26 已通过 MSYS2 安装 Qt 6.10.0 与 Qt Creator。使用 MSYS2 GCC 15.2.0、MinGW Makefiles 配置 `client/qt/build-qt6`，新增客户端源码编译、链接成功；部署 Qt 与 MinGW 运行库后，`ctest` 3/3 通过（协议、消息模型、SQLite 游标/去重/缺口）。

@@ -9,6 +9,7 @@
 #include "models/ConversationModel.h"
 #include "models/MessageModel.h"
 #include "network/HttpClient.h"
+#include "network/ServerAddress.h"
 #include "network/WsClient.h"
 #include "protocol/FileNames.h"
 #include "protocol/Protocol.h"
@@ -28,16 +29,44 @@
 #include <QFileInfo>
 #include <QFileDialog>
 #include <QDesktopServices>
+#include <QInputDialog>
 #include <QMessageBox>
+#include <QProcess>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
 
+namespace {
+bool editServer(QWidget *parent, const QString &file, QUrl &address)
+{
+    QInputDialog dialog(parent);
+    dialog.setWindowTitle(QStringLiteral("服务器设置"));
+    dialog.setLabelText(QStringLiteral("服务器地址（例如 https://im.example.com）"));
+    dialog.setTextValue(address.toString());
+    dialog.setMinimumWidth(400);
+    dialog.setOkButtonText(parent ? QStringLiteral("保存并重启") : QStringLiteral("保存"));
+    dialog.setCancelButtonText(QStringLiteral("取消"));
+    while (dialog.exec() == QDialog::Accepted) {
+        const auto value = ServerAddress::parse(dialog.textValue());
+        if (value.isEmpty()) {
+            dialog.setLabelText(QStringLiteral("请填写有效的 HTTP(S) 地址，不含账号、参数或片段"));
+            continue;
+        }
+        if (!ServerAddress::save(file, value)) {
+            QMessageBox::warning(parent, dialog.windowTitle(), QStringLiteral("无法保存，请检查安装目录写入权限。"));
+            return false;
+        }
+        address = value;
+        return true;
+    }
+    return false;
+}
+}
+
 int main(int argc, char *argv[])
 {
     QApplication application(argc, argv);
-    // 保留原有内部标识，让 QSettings、SQLite 与头像缓存继续使用已有目录。
     application.setApplicationName(QStringLiteral("GoIM"));
     application.setOrganizationName(QStringLiteral("GoIM"));
 
@@ -47,16 +76,21 @@ int main(int argc, char *argv[])
     parser.setApplicationDescription(QStringLiteral("IM-Go Qt 桌面客户端"));
     parser.addHelpOption();
     QCommandLineOption serverOption(QStringList{QStringLiteral("s"), QStringLiteral("server")},
-                                    QStringLiteral("IM-Go 服务端地址"), QStringLiteral("url"),
-                                    QStringLiteral("http://127.0.0.1:8080"));
+                                    QStringLiteral("IM-Go 服务端地址"), QStringLiteral("url"));
     parser.addOption(serverOption);
     parser.process(application);
 
-    const QUrl baseUrl(parser.value(serverOption));
-    if (!baseUrl.isValid() || baseUrl.scheme().isEmpty()) {
-        QMessageBox::critical(nullptr, application.applicationDisplayName(), QStringLiteral("服务端地址无效"));
-        return 2;
+    const auto serverFile = QCoreApplication::applicationDirPath() + QStringLiteral("/server.ini");
+    QUrl baseUrl = ServerAddress::load(serverFile, parser.isSet(serverOption) ? parser.value(serverOption) : QString());
+    if (baseUrl.isEmpty()) {
+        if (parser.isSet(serverOption)) {
+            QMessageBox::critical(nullptr, application.applicationDisplayName(), QStringLiteral("--server 地址无效"));
+            return 2;
+        }
+        if (!editServer(nullptr, serverFile, baseUrl))
+            return 2;
     }
+    application.setApplicationName(ServerAddress::storageName(baseUrl));
 
     HttpClient http(baseUrl);
     WsClient realtime(baseUrl);
@@ -69,6 +103,16 @@ int main(int argc, char *argv[])
     ConversationModel conversations;
     MessageModel messages;
     LoginWindow loginWindow;
+    QObject::connect(&loginWindow, &LoginWindow::serverSettingsRequested, &loginWindow, [&]() {
+        auto address = baseUrl;
+        if (!editServer(&loginWindow, serverFile, address) || address == baseUrl)
+            return;
+        // 启动新进程重新建立 HTTP、WebSocket 与本地存储，避免复用旧会话。
+        if (QProcess::startDetached(QCoreApplication::applicationFilePath(), QStringList{}))
+            application.quit();
+        else
+            loginWindow.showMessage(QStringLiteral("已保存服务器地址，请手动重启客户端。"), true);
+    });
     MainWindow mainWindow(&conversations, &messages);
     ContactsDialog contactsDialog(&social, &mainWindow);
     mainWindow.setContactsWorkspace(&contactsDialog);
