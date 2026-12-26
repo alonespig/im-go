@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Network WebSockets Sql)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Network WebSockets Sql Concurrent)
 qt_standard_project_setup(REQUIRES 6.8)
 # 客户端全部界面均由 C++ 构建，没有 .ui 文件；当前 MSYS2 的 uic 无法启动，因此禁用未使用的 UIC 探测。
 set(CMAKE_AUTOUIC OFF)
@@ -28,6 +28,8 @@ set(GOIM_CLIENT_SOURCES
     src/managers/SessionManager.cpp
     src/managers/SyncManager.h
     src/managers/SyncManager.cpp
+    src/managers/ThumbnailManager.h
+    src/managers/ThumbnailManager.cpp
     src/storage/LocalStore.h
     src/storage/LocalStore.cpp
     src/controllers/AuthController.h
@@ -48,6 +50,8 @@ set(GOIM_CLIENT_SOURCES
     src/ui/ConversationDelegate.cpp
     src/ui/ContactsDialog.h
     src/ui/ContactsDialog.cpp
+    src/ui/ImagePreviewDialog.h
+    src/ui/ImagePreviewDialog.cpp
     src/ui/GroupDialog.h
     src/ui/GroupDialog.cpp
     src/ui/LoginWindow.h
@@ -67,6 +71,7 @@ target_link_libraries(goim_client PRIVATE
     Qt6::Network
     Qt6::WebSockets
     Qt6::Sql
+    Qt6::Concurrent
 )
 
 if (WIN32)
@@ -150,6 +155,16 @@ if (TARGET Qt6::Test)
     target_include_directories(goim_client_window_tests PRIVATE src)
     target_link_libraries(goim_client_window_tests PRIVATE Qt6::Test Qt6::Widgets)
     add_test(NAME goim_client_window_tests COMMAND goim_client_window_tests)
+
+    qt_add_executable(goim_client_thumbnail_tests
+        tests/tst_thumbnails.cpp
+        src/managers/ThumbnailManager.h
+        src/managers/ThumbnailManager.cpp
+    )
+    set_target_properties(goim_client_thumbnail_tests PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
+    target_include_directories(goim_client_thumbnail_tests PRIVATE src)
+    target_link_libraries(goim_client_thumbnail_tests PRIVATE Qt6::Test Qt6::Gui Qt6::Concurrent)
+    add_test(NAME goim_client_thumbnail_tests COMMAND goim_client_thumbnail_tests)
 
     qt_add_executable(goim_client_storage_tests
         tests/tst_storage.cpp

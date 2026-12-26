@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QFile>
 #include <QListView>
+#include <QPainter>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -62,6 +63,33 @@ private slots:
         file.state = MessageState::Accepted;
         file.createdAt = now;
         messages.upsert(file);
+        QTemporaryDir previewDirectory;
+        QVERIFY(previewDirectory.isValid());
+        const QString thumbnailPath = previewDirectory.filePath(QStringLiteral("902.png"));
+        QImage picture(480, 300, QImage::Format_ARGB32);
+        picture.fill(QColor(QStringLiteral("#DCEBFA")));
+        QPainter picturePainter(&picture);
+        picturePainter.setRenderHint(QPainter::Antialiasing, true);
+        picturePainter.setPen(QPen(QColor(QStringLiteral("#3568B8")), 8));
+        picturePainter.drawEllipse(QRectF(90, 45, 300, 210));
+        picturePainter.drawLine(QPointF(140, 170), QPointF(340, 120));
+        picturePainter.end();
+        QVERIFY(picture.save(thumbnailPath));
+        ChatMessage image = text;
+        image.id = QStringLiteral("3");
+        image.clientMsgId = QStringLiteral("m-3");
+        image.senderId = QStringLiteral("2");
+        image.seq = QStringLiteral("3");
+        image.kind = MessageKind::Image;
+        image.attachmentId = QStringLiteral("902");
+        image.fileName = QStringLiteral("界面截图.png");
+        image.mime = QStringLiteral("image/png");
+        image.fileSize = 18432;
+        image.thumbnailPath = thumbnailPath;
+        image.localPath = thumbnailPath;
+        image.attachmentMetadataReady = true;
+        image.createdAt = now.addSecs(30);
+        messages.upsert(image);
 
         MainWindow window(&conversations, &messages);
         UserProfile user;

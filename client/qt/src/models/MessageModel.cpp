@@ -71,6 +71,10 @@ QVariant MessageModel::data(const QModelIndex &index, int role) const
         return message.attachmentMetadataReady;
     case LocalPathRole:
         return message.localPath;
+    case ThumbnailPathRole:
+        return message.thumbnailPath;
+    case TransferDirectionRole:
+        return static_cast<int>(message.transferDirection);
     case ProgressRole:
         return message.progress;
     default:
@@ -124,8 +128,12 @@ bool MessageModel::upsert(const ChatMessage &message)
             merged.mime = message.mime;
         if (!message.localPath.isEmpty())
             merged.localPath = message.localPath;
-        if (message.progress >= 0)
+        if (message.state != MessageState::Received) {
             merged.progress = message.progress;
+            merged.transferDirection = message.transferDirection;
+        }
+        if (!message.thumbnailPath.isEmpty())
+            merged.thumbnailPath = message.thumbnailPath;
         merged.attachmentMetadataReady = merged.attachmentMetadataReady
             || message.attachmentMetadataReady;
 
@@ -245,6 +253,46 @@ bool MessageModel::updateAttachmentLocalPath(const QString &attachmentId, const 
         return false;
     m_messages[row].localPath = localPath;
     emit dataChanged(index(row), index(row), {LocalPathRole});
+    return true;
+}
+
+bool MessageModel::updateTransferProgress(const QString &senderId, const QString &clientMsgId,
+                                          int progress, TransferDirection direction)
+{
+    const int row = indexBySenderClient(senderId, clientMsgId);
+    if (row < 0)
+        return false;
+    ChatMessage &message = m_messages[row];
+    message.progress = progress >= 100 ? -1 : progress;
+    message.transferDirection = direction;
+    if (progress < 0 || progress >= 100)
+        message.transferDirection = TransferDirection::None;
+    emit dataChanged(index(row), index(row), {ProgressRole, TransferDirectionRole});
+    return true;
+}
+
+bool MessageModel::updateAttachmentTransfer(const QString &attachmentId, int progress,
+                                            TransferDirection direction)
+{
+    const int row = indexByAttachmentId(attachmentId);
+    if (row < 0)
+        return false;
+    ChatMessage &message = m_messages[row];
+    message.progress = progress >= 100 ? -1 : progress;
+    message.transferDirection = direction;
+    if (progress < 0 || progress >= 100)
+        message.transferDirection = TransferDirection::None;
+    emit dataChanged(index(row), index(row), {ProgressRole, TransferDirectionRole});
+    return true;
+}
+
+bool MessageModel::updateAttachmentThumbnail(const QString &attachmentId, const QString &thumbnailPath)
+{
+    const int row = indexByAttachmentId(attachmentId);
+    if (row < 0)
+        return false;
+    m_messages[row].thumbnailPath = thumbnailPath;
+    emit dataChanged(index(row), index(row), {ThumbnailPathRole});
     return true;
 }
 

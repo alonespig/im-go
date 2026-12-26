@@ -47,7 +47,9 @@ signals:
     void attachmentSendRequested(const QString &conversationId, const QString &localPath);
     void attachmentRequested(const QString &attachmentId, const QString &suggestedName);
     void localFileRequested(const QString &localPath);
+    void imagePreviewRequested(const QString &thumbnailPath, const QString &title);
     void retryRequested(const ChatMessage &message);
+    void transferCancelRequested(const QString &attachmentId, const QString &clientMsgId, bool upload);
     void contactsRequested();
     void groupsRequested();
     void groupMembersRequested(const QString &conversationId);

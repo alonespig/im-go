@@ -55,6 +55,12 @@ enum class MessageKind {
     System = 4,
 };
 
+enum class TransferDirection {
+    None,
+    Upload,
+    Download,
+};
+
 struct ChatMessage {
     QString id;
     QString clientMsgId;
@@ -70,7 +76,9 @@ struct ChatMessage {
     QString mime;
     qint64 fileSize = 0;
     QString localPath;
+    QString thumbnailPath;
     bool attachmentMetadataReady = false;
+    TransferDirection transferDirection = TransferDirection::None;
     int progress = -1;
 };
 

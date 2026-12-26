@@ -41,6 +41,18 @@ QLabel#syncStatus, QLabel#actionStatus {
     font-size: 11px;
 }
 
+QLabel#dialogSectionTitle {
+    font-size: 15px;
+    font-weight: 600;
+    color: #232B36;
+}
+
+QLabel#imagePreview {
+    background: #F4F6F8;
+    border: 1px solid #E1E6EC;
+    border-radius: 4px;
+}
+
 QLabel#formMessage[error="false"] {
     color: #3568B8;
 }

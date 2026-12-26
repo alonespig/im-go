@@ -3,6 +3,7 @@
 #include "controllers/SocialController.h"
 #include "managers/SessionManager.h"
 #include "managers/SyncManager.h"
+#include "managers/ThumbnailManager.h"
 #include "models/ConversationModel.h"
 #include "models/MessageModel.h"
 #include "network/HttpClient.h"
@@ -14,6 +15,7 @@
 #include "ui/MainWindow.h"
 #include "ui/ContactsDialog.h"
 #include "ui/GroupDialog.h"
+#include "ui/ImagePreviewDialog.h"
 #include "ui/SettingsDialog.h"
 
 #include <QApplication>
@@ -21,6 +23,7 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFileDialog>
 #include <QDesktopServices>
 #include <QMessageBox>
@@ -68,7 +71,26 @@ int main(int argc, char *argv[])
     ContactsDialog contactsDialog(&social, &mainWindow);
     GroupDialog groupDialog(&social, &session, &mainWindow);
     SettingsDialog settingsDialog(&mainWindow);
+    ImagePreviewDialog imagePreviewDialog(&mainWindow);
+    ThumbnailManager thumbnails;
     bool firstRealtimeReady = true;
+    auto prepareVisibleImages = [&]() {
+        for (int row = 0; row < messages.rowCount(); ++row) {
+            const QModelIndex index = messages.index(row, 0);
+            if (static_cast<MessageKind>(index.data(MessageModel::KindRole).toInt()) != MessageKind::Image)
+                continue;
+            const QString attachmentId = index.data(MessageModel::AttachmentIdRole).toString();
+            if (!parseDecimalId(attachmentId))
+                continue;
+            const QString localPath = index.data(MessageModel::LocalPathRole).toString();
+            if (!localPath.isEmpty() && QFileInfo::exists(localPath)) {
+                thumbnails.request(attachmentId, localPath, chat.cachedThumbnailPath(attachmentId));
+            } else {
+                chat.cacheAttachmentForPreview(attachmentId,
+                                               index.data(MessageModel::FileNameRole).toString());
+            }
+        }
+    };
     auto acknowledgeConversation = [&](const QString &conversationId, bool markRead) {
         if (!localStore.isOpen() || !realtime.isReady() || conversationId.isEmpty())
             return;
@@ -116,6 +138,7 @@ int main(int argc, char *argv[])
         contactsDialog.hide();
         groupDialog.hide();
         settingsDialog.hide();
+        imagePreviewDialog.hide();
         mainWindow.hide();
         loginWindow.showMessage(QStringLiteral("登录已失效：%1").arg(message), true);
         loginWindow.show();
@@ -128,6 +151,7 @@ int main(int argc, char *argv[])
     QObject::connect(&mainWindow, &MainWindow::messageSendRequested, &chat, &ChatController::sendText);
     QObject::connect(&mainWindow, &MainWindow::conversationSelected, &mainWindow, [&](const QString &conversationId) {
         messages.replace(localStore.listMessages(conversationId));
+        prepareVisibleImages();
         QTimer::singleShot(0, &mainWindow, [&, conversationId]() {
             acknowledgeConversation(conversationId, true);
         });
@@ -139,6 +163,8 @@ int main(int argc, char *argv[])
         const QString preview = messagePreview(message);
         mainWindow.updateConversationPreview(message.conversationId, preview, message.createdAt,
                                              0, message.seq);
+        if (message.conversationId == mainWindow.selectedConversationId())
+            prepareVisibleImages();
     });
     QObject::connect(&chat, &ChatController::messageReceived, &mainWindow, [&](const ChatMessage &message, bool inserted) {
         if (message.conversationId == mainWindow.selectedConversationId())
@@ -153,6 +179,8 @@ int main(int argc, char *argv[])
                                              message.seq);
         if (inserted)
             acknowledgeConversation(message.conversationId, readingCurrent);
+        if (message.conversationId == mainWindow.selectedConversationId())
+            prepareVisibleImages();
     });
     QObject::connect(&chat, &ChatController::messageAccepted, &mainWindow,
                      [&](const QString &senderId, const QString &clientMsgId,
@@ -169,22 +197,52 @@ int main(int argc, char *argv[])
     QObject::connect(&sync, &SyncManager::messagesStored, &mainWindow, [&](const QString &conversationId) {
         if (conversationId == mainWindow.selectedConversationId()) {
             messages.replace(localStore.listMessages(conversationId));
+            prepareVisibleImages();
             if (mainWindow.isConversationVisiblyActive())
                 acknowledgeConversation(conversationId, true);
         }
     });
     QObject::connect(&sync, &SyncManager::reconnectSyncCompleted, &chat, &ChatController::resendPending);
     QObject::connect(&mainWindow, &MainWindow::attachmentSendRequested, &chat, &ChatController::sendFile);
+    QObject::connect(&chat, &ChatController::uploadStarting, &mainWindow, [&](const ChatMessage &message) {
+        if (message.conversationId == mainWindow.selectedConversationId())
+            messages.upsert(message);
+        mainWindow.updateConversationPreview(message.conversationId, messagePreview(message),
+                                             message.createdAt, 0);
+    });
     QObject::connect(&chat, &ChatController::uploadProgress, &mainWindow,
-                     [&](const QString &, int percent) { mainWindow.setUploadProgress(percent); });
+                     [&](const QString &clientMsgId, int percent) {
+                         messages.updateTransferProgress(session.tokens().user.id, clientMsgId,
+                                                         percent, TransferDirection::Upload);
+                     });
     QObject::connect(&chat, &ChatController::uploadFailed, &mainWindow,
-                     [&](const QString &, const QString &message) {
-                         mainWindow.setUploadProgress(-1);
+                     [&](const QString &clientMsgId, const QString &message) {
+                         if (!clientMsgId.isEmpty()) {
+                             messages.updateTransferProgress(session.tokens().user.id, clientMsgId,
+                                                             -1, TransferDirection::None);
+                             messages.updateState(session.tokens().user.id, clientMsgId,
+                                                  MessageState::Failed);
+                         }
                          mainWindow.setActionStatus(QStringLiteral("附件上传失败：%1").arg(message));
+                     });
+    QObject::connect(&mainWindow, &MainWindow::transferCancelRequested, &chat,
+                     [&](const QString &attachmentId, const QString &clientMsgId, bool upload) {
+                         if (upload)
+                             chat.cancelUpload(clientMsgId);
+                         else
+                             chat.cancelDownload(attachmentId);
                      });
     QObject::connect(&mainWindow, &MainWindow::localFileRequested, &mainWindow, [](const QString &path) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(path));
     });
+    QObject::connect(&mainWindow, &MainWindow::imagePreviewRequested, &imagePreviewDialog,
+                     [&](const QString &thumbnailPath, const QString &title) {
+                         if (imagePreviewDialog.load(thumbnailPath, title)) {
+                             imagePreviewDialog.show();
+                             imagePreviewDialog.raise();
+                             imagePreviewDialog.activateWindow();
+                         }
+                     });
     QObject::connect(&mainWindow, &MainWindow::attachmentRequested, &mainWindow,
                      [&](const QString &attachmentId, const QString &suggestedName) {
                          const QString safeName = safeDownloadFileName(suggestedName, attachmentId);
@@ -197,18 +255,30 @@ int main(int argc, char *argv[])
                              chat.downloadAttachment(attachmentId, path);
                      });
     QObject::connect(&chat, &ChatController::downloadProgress, &mainWindow,
-                     [&](const QString &, qint64 received, qint64 total) {
+                     [&](const QString &attachmentId, qint64 received, qint64 total) {
+                         const int percent = total > 0
+                             ? static_cast<int>(qBound<qint64>(qint64(0), received * 100 / total, qint64(100)))
+                             : 0;
+                         messages.updateAttachmentTransfer(attachmentId, percent,
+                                                           TransferDirection::Download);
                          mainWindow.setActionStatus(
                              total > 0 ? QStringLiteral("下载中 %1%").arg(received * 100 / total) : QStringLiteral("下载中"));
                      });
     QObject::connect(&chat, &ChatController::downloadFinished, &mainWindow,
                      [&](const QString &attachmentId, const QString &path) {
                          messages.updateAttachmentLocalPath(attachmentId, path);
+                         messages.updateAttachmentTransfer(attachmentId, -1, TransferDirection::None);
+                         thumbnails.request(attachmentId, path, chat.cachedThumbnailPath(attachmentId));
                          mainWindow.setActionStatus(QStringLiteral("文件已保存，可点击文件卡片打开"));
                      });
     QObject::connect(&chat, &ChatController::downloadFailed, &mainWindow,
-                     [&](const QString &, const QString &message) {
+                     [&](const QString &attachmentId, const QString &message) {
+                         messages.updateAttachmentTransfer(attachmentId, -1, TransferDirection::None);
                          mainWindow.setActionStatus(QStringLiteral("下载失败：%1").arg(message));
+                     });
+    QObject::connect(&thumbnails, &ThumbnailManager::ready, &mainWindow,
+                     [&](const QString &attachmentId, const QString &thumbnailPath) {
+                         messages.updateAttachmentThumbnail(attachmentId, thumbnailPath);
                      });
     QObject::connect(&mainWindow, &MainWindow::retryRequested, &chat, &ChatController::retryMessage);
     QObject::connect(&mainWindow, &MainWindow::retryRequested, &mainWindow, [&](const ChatMessage &message) {
@@ -300,6 +370,7 @@ int main(int argc, char *argv[])
         contactsDialog.hide();
         groupDialog.hide();
         settingsDialog.hide();
+        imagePreviewDialog.hide();
         mainWindow.hide();
         loginWindow.show();
     });

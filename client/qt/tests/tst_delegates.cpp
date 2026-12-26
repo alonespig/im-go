@@ -7,6 +7,7 @@
 #include <QImage>
 #include <QPainter>
 #include <QStyleOptionViewItem>
+#include <QTemporaryDir>
 #include <QtTest>
 
 class DelegateTest final : public QObject {
@@ -73,6 +74,50 @@ private slots:
         delegate.paint(&painter, option, model.index(0));
         QCOMPARE(delegate.sizeHint(option, model.index(0)).height(), 64);
         QVERIFY(!image.isNull());
+    }
+
+    void imageLayoutShowsThumbnailAndSeparateSaveAction()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString thumbnailPath = directory.filePath(QStringLiteral("thumbnail.png"));
+        QImage source(320, 200, QImage::Format_ARGB32);
+        source.fill(QColor(QStringLiteral("#3568B8")));
+        QVERIFY(source.save(thumbnailPath));
+
+        MessageModel model;
+        ChatMessage image;
+        image.id = QStringLiteral("30");
+        image.clientMsgId = QStringLiteral("image-message");
+        image.conversationId = QStringLiteral("7");
+        image.senderId = QStringLiteral("2");
+        image.seq = QStringLiteral("3");
+        image.kind = MessageKind::Image;
+        image.attachmentId = QStringLiteral("903");
+        image.fileName = QStringLiteral("截图.webp");
+        image.mime = QStringLiteral("image/webp");
+        image.fileSize = 4096;
+        image.localPath = QStringLiteral("C:/cache/903.png");
+        image.thumbnailPath = thumbnailPath;
+        image.attachmentMetadataReady = true;
+        image.state = MessageState::Received;
+        image.createdAt = QDateTime::currentDateTimeUtc();
+        model.upsert(image);
+
+        MessageDelegate delegate;
+        delegate.setCurrentUserId(QStringLiteral("1"));
+        QStyleOptionViewItem option;
+        option.rect = QRect(0, 0, 560, 320);
+        option.font = QApplication::font();
+        const MessageLayout layout = delegate.layoutFor(option, model.index(0));
+        QVERIFY(layout.thumbnail.isValid());
+        QVERIFY(!layout.thumbnail.intersects(layout.content));
+        QVERIFY(!layout.content.intersects(layout.action));
+        QImage rendered(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
+        rendered.fill(Qt::transparent);
+        QPainter painter(&rendered);
+        delegate.paint(&painter, option, model.index(0));
+        QVERIFY(!rendered.isNull());
     }
 };
 

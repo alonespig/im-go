@@ -10,6 +10,8 @@
 
 #include <functional>
 
+class QNetworkReply;
+
 class HttpClient final : public QObject {
     Q_OBJECT
 
@@ -31,10 +33,10 @@ public:
     void patchJson(const QString &path, const QJsonObject &payload,
                    SuccessHandler onSuccess, ErrorHandler onError);
     void deleteJson(const QString &path, SuccessHandler onSuccess, ErrorHandler onError);
-    void uploadFile(const QString &path, const QString &localFilePath,
-                    ProgressHandler onProgress, SuccessHandler onSuccess, ErrorHandler onError);
-    void downloadFile(const QString &path, const QString &localFilePath,
-                      ProgressHandler onProgress, DownloadHandler onSuccess, ErrorHandler onError);
+    QNetworkReply *uploadFile(const QString &path, const QString &localFilePath,
+                              ProgressHandler onProgress, SuccessHandler onSuccess, ErrorHandler onError);
+    QNetworkReply *downloadFile(const QString &path, const QString &localFilePath,
+                                ProgressHandler onProgress, DownloadHandler onSuccess, ErrorHandler onError);
 
 private:
     QNetworkRequest makeRequest(const QString &path, bool jsonBody) const;

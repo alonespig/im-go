@@ -8,6 +8,7 @@ struct MessageLayout {
     QRectF bubble;
     QRectF content;
     QRectF icon;
+    QRectF thumbnail;
     QRectF avatar;
     QRectF action;
     QRectF progress;
@@ -34,7 +35,9 @@ public:
 
 signals:
     void attachmentRequested(const QModelIndex &index);
+    void imagePreviewRequested(const QModelIndex &index);
     void retryRequested(const QModelIndex &index);
+    void transferCancelRequested(const QModelIndex &index);
 
 private:
     QString m_currentUserId;

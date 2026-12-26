@@ -148,15 +148,15 @@ void HttpClient::finishValueReply(QNetworkReply *reply, ValueSuccessHandler onSu
         onError(-2, QStringLiteral("服务器返回了无法识别的响应（HTTP %1）").arg(httpStatus));
 }
 
-void HttpClient::uploadFile(const QString &path, const QString &localFilePath,
-                            ProgressHandler onProgress, SuccessHandler onSuccess, ErrorHandler onError)
+QNetworkReply *HttpClient::uploadFile(const QString &path, const QString &localFilePath,
+                                      ProgressHandler onProgress, SuccessHandler onSuccess, ErrorHandler onError)
 {
     auto *file = new QFile(localFilePath);
     if (!file->open(QIODevice::ReadOnly)) {
         const QString message = QStringLiteral("无法读取文件：%1").arg(file->errorString());
         delete file;
         onError(-3, message);
-        return;
+        return nullptr;
     }
     auto *multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
     QHttpPart filePart;
@@ -179,15 +179,16 @@ void HttpClient::uploadFile(const QString &path, const QString &localFilePath,
     connect(reply, &QNetworkReply::finished, this, [this, reply, onSuccess = std::move(onSuccess), onError = std::move(onError)]() {
         finishReply(reply, onSuccess, onError);
     });
+    return reply;
 }
 
-void HttpClient::downloadFile(const QString &path, const QString &localFilePath,
-                              ProgressHandler onProgress, DownloadHandler onSuccess, ErrorHandler onError)
+QNetworkReply *HttpClient::downloadFile(const QString &path, const QString &localFilePath,
+                                        ProgressHandler onProgress, DownloadHandler onSuccess, ErrorHandler onError)
 {
     auto file = std::make_shared<QSaveFile>(localFilePath);
     if (!file->open(QIODevice::WriteOnly)) {
         onError(-3, QStringLiteral("无法写入文件：%1").arg(file->errorString()));
-        return;
+        return nullptr;
     }
     auto state = std::make_shared<DownloadState>();
     QNetworkReply *requestReply = m_network.get(makeRequest(path, false));
@@ -252,4 +253,5 @@ void HttpClient::downloadFile(const QString &path, const QString &localFilePath,
         }
         onSuccess(localFilePath);
     });
+    return requestReply;
 }

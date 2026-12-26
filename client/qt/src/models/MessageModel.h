@@ -25,6 +25,8 @@ public:
         MimeRole,
         AttachmentReadyRole,
         LocalPathRole,
+        ThumbnailPathRole,
+        TransferDirectionRole,
         ProgressRole,
     };
 
@@ -41,7 +43,12 @@ public:
     bool updateProgress(const QString &senderId, const QString &clientMsgId, int progress);
     bool updateReceipt(const QString &conversationId, const QString &currentUserId,
                        const QString &deliveredSeq, const QString &readSeq);
+    bool updateTransferProgress(const QString &senderId, const QString &clientMsgId,
+                                int progress, TransferDirection direction);
+    bool updateAttachmentTransfer(const QString &attachmentId, int progress,
+                                  TransferDirection direction);
     bool updateAttachmentLocalPath(const QString &attachmentId, const QString &localPath);
+    bool updateAttachmentThumbnail(const QString &attachmentId, const QString &thumbnailPath);
     const ChatMessage *findBySenderClient(const QString &senderId, const QString &clientMsgId) const;
 
 private:

@@ -120,6 +120,44 @@ private slots:
                  MessageState::Read);
     }
 
+    void tracksTransfersPerMessageAndAttachment()
+    {
+        MessageModel model;
+        ChatMessage upload;
+        upload.clientMsgId = QStringLiteral("upload-1");
+        upload.senderId = QStringLiteral("1");
+        upload.kind = MessageKind::File;
+        upload.fileName = QStringLiteral("report.pdf");
+        upload.state = MessageState::Pending;
+        upload.progress = 0;
+        upload.transferDirection = TransferDirection::Upload;
+        model.upsert(upload);
+        QVERIFY(model.updateTransferProgress(QStringLiteral("1"), QStringLiteral("upload-1"),
+                                             45, TransferDirection::Upload));
+        QCOMPARE(model.index(0).data(MessageModel::ProgressRole).toInt(), 45);
+        QVERIFY(model.updateTransferProgress(QStringLiteral("1"), QStringLiteral("upload-1"),
+                                             100, TransferDirection::Upload));
+        QCOMPARE(model.index(0).data(MessageModel::ProgressRole).toInt(), -1);
+        QCOMPARE(static_cast<TransferDirection>(
+                     model.index(0).data(MessageModel::TransferDirectionRole).toInt()),
+                 TransferDirection::None);
+
+        upload.id = QStringLiteral("20");
+        upload.seq = QStringLiteral("2");
+        upload.attachmentId = QStringLiteral("902");
+        upload.state = MessageState::Received;
+        upload.progress = -1;
+        upload.transferDirection = TransferDirection::None;
+        model.upsert(upload);
+        QVERIFY(model.updateAttachmentTransfer(QStringLiteral("902"), 60,
+                                               TransferDirection::Download));
+        QCOMPARE(model.index(0).data(MessageModel::ProgressRole).toInt(), 60);
+        QVERIFY(model.updateAttachmentThumbnail(QStringLiteral("902"),
+                                                QStringLiteral("C:/cache/902.jpg")));
+        QCOMPARE(model.index(0).data(MessageModel::ThumbnailPathRole).toString(),
+                 QStringLiteral("C:/cache/902.jpg"));
+    }
+
     void usesGroupNameAndFallbackWithoutInternalIds()
     {
         ConversationModel model;

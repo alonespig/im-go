@@ -380,13 +380,25 @@ QWidget *MainWindow::createChatPane()
             emit attachmentSendRequested(m_selectedConversationId, path);
     });
     connect(m_messageDelegate, &MessageDelegate::attachmentRequested, this, [this](const QModelIndex &index) {
+        const MessageKind kind = static_cast<MessageKind>(
+            index.data(MessageModel::KindRole).toInt());
         const QString localPath = index.data(MessageModel::LocalPathRole).toString();
-        if (!localPath.isEmpty()) {
+        if (kind == MessageKind::File && !localPath.isEmpty()) {
             emit localFileRequested(localPath);
             return;
         }
         emit attachmentRequested(index.data(MessageModel::AttachmentIdRole).toString(),
                                  index.data(MessageModel::FileNameRole).toString());
+    });
+    connect(m_messageDelegate, &MessageDelegate::imagePreviewRequested, this, [this](const QModelIndex &index) {
+        emit imagePreviewRequested(index.data(MessageModel::ThumbnailPathRole).toString(),
+                                   index.data(MessageModel::FileNameRole).toString());
+    });
+    connect(m_messageDelegate, &MessageDelegate::transferCancelRequested, this, [this](const QModelIndex &index) {
+        const int direction = index.data(MessageModel::TransferDirectionRole).toInt();
+        emit transferCancelRequested(index.data(MessageModel::AttachmentIdRole).toString(),
+                                     index.data(MessageModel::ClientMsgIdRole).toString(),
+                                     direction == static_cast<int>(TransferDirection::Upload));
     });
     connect(m_messageDelegate, &MessageDelegate::retryRequested, this, [this](const QModelIndex &index) {
         ChatMessage message;
@@ -399,6 +411,10 @@ QWidget *MainWindow::createChatPane()
         message.state = MessageState::Failed;
         message.kind = static_cast<MessageKind>(index.data(MessageModel::KindRole).toInt());
         message.attachmentId = index.data(MessageModel::AttachmentIdRole).toString();
+        message.fileName = index.data(MessageModel::FileNameRole).toString();
+        message.fileSize = index.data(MessageModel::FileSizeRole).toLongLong();
+        message.mime = index.data(MessageModel::MimeRole).toString();
+        message.localPath = index.data(MessageModel::LocalPathRole).toString();
         emit retryRequested(message);
     });
     m_composer->installEventFilter(this);
