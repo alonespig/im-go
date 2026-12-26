@@ -1,18 +1,22 @@
 #pragma once
 
+#include "ui/Theme.h"
+
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <iterator>
 
 namespace Avatar {
 // 使用相同的居中裁切规则绘制会话、消息和导航头像。
-inline void paint(QPainter &painter, const QRectF &rect, const QString &path, bool group = false)
+inline void paint(QPainter &painter, const QRectF &rect, const QString &path, bool group = false,
+                  const QString &userId = {})
 {
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     QPainterPath clip;
     clip.addRoundedRect(rect, 4, 4);
-    painter.setClipPath(clip);
+    painter.setClipPath(clip, Qt::IntersectClip);
     const QPixmap image = path.isEmpty() ? QPixmap() : QPixmap(path);
     if (!image.isNull()) {
         const int side = qMin(image.width(), image.height());
@@ -20,30 +24,33 @@ inline void paint(QPainter &painter, const QRectF &rect, const QString &path, bo
         painter.drawPixmap(rect, image, QRectF((image.width() - side) / 2.0,
                                               (image.height() - side) / 2.0, side, side));
     } else {
-        painter.fillRect(rect, group ? QColor("#D3E7DF") : QColor("#DFE8EE"));
-        painter.translate(rect.center());
-        painter.scale(rect.width() / 38, rect.height() / 38);
-        painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(group ? QColor("#21634F") : QColor("#49647B"), 1.5,
-                            Qt::SolidLine, Qt::RoundCap));
-        if (group) {
-            painter.drawArc(QRectF(1, -7, 6, 6), -90 * 16, 180 * 16);
-            painter.drawArc(QRectF(0, 2, 9, 9), 0, 85 * 16);
-            painter.translate(-3, 0);
-        }
-        painter.drawEllipse(QPointF(0, -4), 3, 3);
-        painter.drawArc(QRectF(-6, 1, 12, 11), 0, 180 * 16);
+        // 未设置头像时，同一用户在不同会话中使用一致的占位色。
+        struct Tint { QColor fill; QColor ink; };
+        static const Tint people[] = {
+            {QColor("#E5EAF3"), QColor("#4C6381")},
+            {QColor("#DBE9FF"), QColor("#315FB0")},
+            {QColor("#FBE8DC"), QColor("#995131")},
+            {QColor("#F5E4F2"), QColor("#90467F")},
+        };
+        static const Tint team{QColor("#E9E6FD"), QColor("#6452B8")};
+        const Tint &tint = group ? team : people[userId.toULongLong() % std::size(people)];
+        painter.fillRect(rect, tint.fill);
+        const QString glyph = group ? QStringLiteral("people_24_regular") : QStringLiteral("person_24_regular");
+        const int size = qRound(rect.width() * 0.60);
+        painter.drawPixmap(rect.center() - QPointF(size / 2.0, size / 2.0),
+                           Theme::glyph(glyph, tint.ink, size));
     }
     painter.restore();
 }
 
-inline QPixmap pixmap(int size, const QString &path = {}, bool group = false)
+inline QPixmap pixmap(int size, const QString &path = {}, bool group = false,
+                  const QString &userId = {})
 {
     QPixmap result(size * 2, size * 2);
     result.setDevicePixelRatio(2);
     result.fill(Qt::transparent);
     QPainter painter(&result);
-    paint(painter, QRectF(0, 0, size, size), path, group);
+    paint(painter, QRectF(0, 0, size, size), path, group, userId);
     return result;
 }
 }

@@ -2,6 +2,7 @@
 
 #include "models/MessageModel.h"
 #include "ui/Avatar.h"
+#include "ui/Theme.h"
 #include "protocol/Types.h"
 
 #include <QDateTime>
@@ -280,46 +281,46 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     const bool failed = state == MessageState::Failed;
 
     painter->save();
+    painter->setClipRect(option.rect, Qt::IntersectClip);
     painter->setRenderHint(QPainter::Antialiasing, true);
     if (!metrics.separator.isNull()) {
         QFont separatorFont = option.font;
         separatorFont.setPixelSize(12);
         painter->setFont(separatorFont);
-        painter->setPen(QColor(QStringLiteral("#566E64")));
+        painter->setPen(Theme::secondary);
         painter->drawText(metrics.separator, Qt::AlignCenter, metrics.separatorText);
         const int textWidth = QFontMetrics(separatorFont).horizontalAdvance(metrics.separatorText);
         const qreal lineY = metrics.separator.center().y();
         const qreal leftEnd = metrics.separator.center().x() - textWidth / 2.0 - 10;
         const qreal rightStart = metrics.separator.center().x() + textWidth / 2.0 + 10;
-        painter->setPen(QColor(QStringLiteral("#E3E7EB")));
+        painter->setPen(Theme::line);
         if (leftEnd > metrics.separator.left())
             painter->drawLine(QPointF(qMax(metrics.separator.left(), leftEnd - 34), lineY), QPointF(leftEnd, lineY));
         if (rightStart < metrics.separator.right())
             painter->drawLine(QPointF(rightStart, lineY), QPointF(qMin(metrics.separator.right(), rightStart + 34), lineY));
     }
 
-    Avatar::paint(*painter, metrics.avatar, index.data(MessageModel::AvatarPathRole).toString());
+    Avatar::paint(*painter, metrics.avatar, index.data(MessageModel::AvatarPathRole).toString(),
+                  false, index.data(MessageModel::SenderIdRole).toString());
     if (!metrics.sender.isNull()) {
         QFont font = option.font;
         font.setPixelSize(12);
         painter->setFont(font);
-        painter->setPen(QColor("#51685F"));
+        painter->setPen(Theme::secondary);
         painter->drawText(metrics.sender, Qt::AlignLeft | Qt::AlignVCenter,
                           QFontMetrics(font).elidedText(metrics.senderName, Qt::ElideRight, metrics.sender.width()));
     }
 
-    QColor background = metrics.outgoing ? QColor(QStringLiteral("#DEEFE6"))
-                                         : QColor(QStringLiteral("#FFFFFF"));
-    QColor border = metrics.outgoing ? QColor(QStringLiteral("#CDE3D6"))
-                                     : QColor(QStringLiteral("#DFE8E3"));
+    QColor background = metrics.outgoing ? Theme::outgoing : Theme::surface;
+    QColor border = metrics.outgoing ? Theme::outgoingBorder : Theme::line;
     if (failed) {
-        background = QColor(QStringLiteral("#FFF3F3"));
-        border = QColor(QStringLiteral("#D98686"));
+        background = Theme::errorFill;
+        border = Theme::errorBorder;
     }
     if (!(metrics.attachment && kind == MessageKind::Image)) {
         QPainterPath path;
         path.addRoundedRect(metrics.bubble, 5, 5);
-        painter->fillPath(path, metrics.attachment ? QColor(QStringLiteral("#FFFFFF")) : background);
+        painter->fillPath(path, metrics.attachment ? Theme::surface : background);
         painter->setPen(QPen(border, 1));
         painter->setBrush(Qt::NoBrush);
         painter->drawPath(path);
@@ -328,7 +329,7 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     if (metrics.attachment) {
         if (kind == MessageKind::Image) {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(QColor(QStringLiteral("#F1F4F7")));
+            painter->setBrush(Theme::hover);
             painter->drawRoundedRect(metrics.thumbnail, 5, 5);
             const QString thumbnailPath = index.data(MessageModel::ThumbnailPathRole).toString();
             if (!thumbnailPath.isEmpty() && QFileInfo::exists(thumbnailPath)) {
@@ -342,25 +343,25 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
                     painter->drawPixmap(targetRect, thumbnail, thumbnail.rect());
                 }
             } else {
-                painter->setPen(QColor(QStringLiteral("#566E64")));
+                painter->setPen(Theme::secondary);
                 painter->drawText(metrics.thumbnail, Qt::AlignCenter, QStringLiteral("图片预览加载中"));
             }
         } else {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(QColor(QStringLiteral("#E6F2EC")));
+            painter->setBrush(Theme::selection);
             painter->drawRoundedRect(metrics.icon, 4, 4);
             QFont badgeFont = option.font;
             badgeFont.setBold(true);
             badgeFont.setPixelSize(12);
             painter->setFont(badgeFont);
-            painter->setPen(QColor(QStringLiteral("#166B54")));
+            painter->setPen(Theme::accent);
             painter->drawText(metrics.icon, Qt::AlignCenter, attachmentBadge(index));
         }
 
         QFont nameFont = option.font;
         nameFont.setBold(true);
         painter->setFont(nameFont);
-        painter->setPen(QColor(QStringLiteral("#1E302D")));
+        painter->setPen(Theme::text);
         const QString name = attachmentName(index);
         const QRectF nameRect(metrics.content.left(), metrics.content.top(),
                               metrics.content.width(), 22);
@@ -371,7 +372,7 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
         QFont detailFont = option.font;
         detailFont.setPixelSize(12);
         painter->setFont(detailFont);
-        painter->setPen(QColor(QStringLiteral("#566E64")));
+        painter->setPen(Theme::secondary);
         const QRectF detailRect(metrics.content.left(), metrics.content.top() + 22,
                                 metrics.content.width(), 18);
         const int progress = index.data(MessageModel::ProgressRole).toInt();
@@ -390,9 +391,9 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
 
         if (!metrics.progress.isNull()) {
             painter->setPen(Qt::NoPen);
-            painter->setBrush(QColor(QStringLiteral("#D8E1EC")));
+            painter->setBrush(Theme::line);
             painter->drawRoundedRect(metrics.progress, 3, 3);
-            painter->setBrush(QColor(QStringLiteral("#166B54")));
+            painter->setBrush(Theme::accent);
             const qreal ratio = qBound(0, progress, 100) / 100.0;
             painter->drawRoundedRect(QRectF(metrics.progress.left(), metrics.progress.top(),
                                             metrics.progress.width() * ratio, metrics.progress.height()),
@@ -401,10 +402,10 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
 
         const bool transferring = progress >= 0 && progress < 100;
         if (kind == MessageKind::File || transferring || (option.state & QStyle::State_MouseOver)) {
-            painter->setPen(QColor("#D7E5DE"));
+            painter->setPen(Theme::line);
             painter->setBrush(QColor(255, 255, 255, kind == MessageKind::Image ? 220 : 255));
             painter->drawRoundedRect(metrics.action, 3, 3);
-            painter->setPen(QColor(QStringLiteral("#166B54")));
+            painter->setPen(Theme::accent);
             const QString actionText = transferring ? QStringLiteral("取消")
                 : kind == MessageKind::Image
                     ? (index.data(MessageModel::LocalPathRole).toString().isEmpty()
@@ -416,7 +417,7 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
             painter->drawText(metrics.action, Qt::AlignCenter, actionText);
         }
     } else {
-        painter->setPen(QColor(QStringLiteral("#1E302D")));
+        painter->setPen(Theme::text);
         painter->setFont(option.font);
         drawWrappedText(painter, metrics.content,
                         index.data(MessageModel::TextRole).toString(), option.font);
@@ -427,8 +428,7 @@ void MessageDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
         QFont metaFont = option.font;
         metaFont.setPixelSize(12);
         painter->setFont(metaFont);
-        painter->setPen(failed ? QColor(QStringLiteral("#B33A3A"))
-                               : QColor(QStringLiteral("#566E64")));
+        painter->setPen(failed ? Theme::error : Theme::secondary);
         painter->drawText(metrics.meta,
                           metrics.outgoing ? Qt::AlignRight | Qt::AlignVCenter
                                            : Qt::AlignLeft | Qt::AlignVCenter,

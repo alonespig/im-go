@@ -2,4 +2,22 @@
     <qresource prefix="/theme">
         <file>theme.qss</file>
     </qresource>
+    <qresource prefix="/icons">
+        <file alias="chat_24_regular.svg">fluent/chat_24_regular.svg</file>
+        <file alias="chat_24_filled.svg">fluent/chat_24_filled.svg</file>
+        <file alias="contact_card_24_regular.svg">fluent/contact_card_24_regular.svg</file>
+        <file alias="contact_card_24_filled.svg">fluent/contact_card_24_filled.svg</file>
+        <file alias="people_team_24_regular.svg">fluent/people_team_24_regular.svg</file>
+        <file alias="settings_24_regular.svg">fluent/settings_24_regular.svg</file>
+        <file alias="sign_out_24_regular.svg">fluent/sign_out_24_regular.svg</file>
+        <file alias="add_20_regular.svg">fluent/add_20_regular.svg</file>
+        <file alias="search_20_regular.svg">fluent/search_20_regular.svg</file>
+        <file alias="attach_20_regular.svg">fluent/attach_20_regular.svg</file>
+        <file alias="image_20_regular.svg">fluent/image_20_regular.svg</file>
+        <file alias="send_20_filled.svg">fluent/send_20_filled.svg</file>
+        <file alias="person_24_regular.svg">fluent/person_24_regular.svg</file>
+        <file alias="people_24_regular.svg">fluent/people_24_regular.svg</file>
+        <file alias="chat_multiple_24_regular.svg">fluent/chat_multiple_24_regular.svg</file>
+        <file alias="LICENSE">fluent/LICENSE</file>
+    </qresource>
 </RCC>

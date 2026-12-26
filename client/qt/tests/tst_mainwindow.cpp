@@ -1,4 +1,10 @@
+#include "controllers/SocialController.h"
+#include "managers/SessionManager.h"
+#include "network/HttpClient.h"
 #include "models/ConversationModel.h"
+#include "ui/ContactsDialog.h"
+#include "ui/GroupDialog.h"
+#include "ui/SettingsDialog.h"
 #include "models/MessageModel.h"
 #include "ui/MainWindow.h"
 
@@ -11,7 +17,9 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTextEdit>
+#include "ui/Theme.h"
 #include <QLabel>
+#include <QTabWidget>
 #include <QPainter>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -20,11 +28,65 @@ class MainWindowTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        Theme::apply();
+        QCOMPARE(qApp->palette().highlight().color(), Theme::accent);
+        QVERIFY(!qApp->styleSheet().contains('@'));
+        const auto icons = QDir(":/icons").entryList({"*.svg"}, QDir::Files);
+        QVERIFY(!icons.isEmpty());
+        for (const auto &file : icons)
+            QVERIFY2(!Theme::glyph(file.chopped(4), Theme::text, 24).isNull(), qPrintable(file));
+    }
+
+    void rendersContactsGroupsAndSettings()
+    {
+        const QString path = qEnvironmentVariable("GOIM_UI_PREVIEW_PATH");
+        HttpClient http(QUrl(QStringLiteral("http://127.0.0.1")));
+        SessionManager session;
+        SocialController social(&http, &session);
+        ContactsDialog contacts(&social);
+        contacts.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&contacts));
+        auto *tabs = contacts.findChild<QTabWidget *>();
+        QVERIFY(tabs);
+        const QVector<UserProfile> profiles{
+            {"2", "lin", QStringLiteral("林遥")}, {"3", "xu", QStringLiteral("许知")}
+        };
+        social.friendsLoaded(profiles);
+        social.requestsLoaded({{"9", "2", "1", QStringLiteral("林遥"), {}, QStringLiteral("我是研发组的林遥")}});
+        tabs->setCurrentIndex(1);
+        QCOMPARE(tabs->currentWidget()->findChild<QListWidget *>()->count(), 1);
+        if (!path.isEmpty())
+            QVERIFY(contacts.grab().save(path + ".requests.png"));
+        tabs->setCurrentIndex(2);
+        auto *list = tabs->currentWidget()->findChild<QListWidget *>();
+        QCOMPARE(list->count(), 2);
+        list->setCurrentRow(0);
+        QVERIFY(!list->currentItem()->icon().isNull());
+        if (!path.isEmpty())
+            QVERIFY(contacts.grab().save(path + ".contacts.png"));
+        contacts.hide();
+
+        GroupDialog group(&social, &session);
+        group.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&group));
+        if (!path.isEmpty())
+            QVERIFY(group.grab().save(path + ".groups.png"));
+        group.hide();
+
+        SettingsDialog settings;
+        settings.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&settings));
+        const auto *save = settings.findChild<QPushButton *>("primaryButton");
+        QVERIFY(save);
+        QCOMPARE(save->palette().color(QPalette::ButtonText), Theme::surface);
+        if (!path.isEmpty())
+            QVERIFY(settings.grab().save(path + ".settings.png"));
+    }
+
     void rendersPopulatedMainWindowAndConversationSearch()
     {
-        QFile theme(QStringLiteral(":/theme/theme.qss"));
-        QVERIFY(theme.open(QIODevice::ReadOnly | QIODevice::Text));
-        qApp->setStyleSheet(QString::fromUtf8(theme.readAll()));
         ConversationModel conversations;
         MessageModel messages;
         const QDateTime now = QDateTime::currentDateTimeUtc();
@@ -40,12 +102,27 @@ private slots:
         ConversationSummary peer = group;
         peer.id = QStringLiteral("8");
         peer.type = 1;
+        peer.peerId = "3";
         peer.lastMessageAt = now.addSecs(-180);
         peer.name.clear();
         peer.peerName = QStringLiteral("许知");
-        peer.lastMessage = QStringLiteral("这是一段用于验证会话摘要与未读角标不会重叠的长消息");
+        peer.lastMessage = QStringLiteral("下午的评审改到三点了，你看时间合适吗？");
         peer.unreadCount = 3;
-        conversations.replace({group, peer});
+        QVector<ConversationSummary> summaries{group, peer};
+        const QStringList names{QStringLiteral("产品评审"), QStringLiteral("林遥"), QStringLiteral("周宁"),
+                                QStringLiteral("设计协作"), QStringLiteral("陈默")};
+        const QStringList previews{QStringLiteral("周宁：今天的纪要已经整理好了"), QStringLiteral("好的，明天见。"),
+                                   QStringLiteral("我把表格发给你了"), QStringLiteral("许知：[图片]"), QStringLiteral("收到，谢谢！")};
+        for (int i = 0; i < names.size(); ++i) {
+            ConversationSummary item;
+            item.id = QString::number(9 + i);
+            item.type = i == 0 || i == 3 ? 2 : 1;
+            item.name = item.peerName = names[i];
+            item.peerId = item.type == 1 ? QString::number(i + 1) : QString();
+            item.lastMessageAt = now.addSecs(-3600 * (i + 1));
+            item.lastMessage = previews[i];
+            summaries.append(item);
+        }
 
         ChatMessage text;
         text.id = QStringLiteral("1");
@@ -53,7 +130,7 @@ private slots:
         text.conversationId = group.id;
         text.senderId = QStringLiteral("2");
         text.seq = QStringLiteral("1");
-        text.text = QStringLiteral("实验结果已经整理好了，这是一段较长的中文消息，用于验证自动换行与消息层级。");
+        text.text = QStringLiteral("上午的实验结果已经整理好了。下午评审之前，可以把最新的报告发到群里吗？");
         text.state = MessageState::Received;
         text.createdAt = now.addSecs(-120);
         messages.upsert(text);
@@ -64,11 +141,11 @@ private slots:
         file.seq = QStringLiteral("2");
         file.kind = MessageKind::File;
         file.attachmentId = QStringLiteral("901");
-        file.fileName = QStringLiteral("单无人机多目标跟踪_实验报告终稿_v2.0.pdf");
+        file.fileName = QStringLiteral("多目标跟踪实验报告.pdf");
         file.mime = QStringLiteral("application/pdf");
         file.fileSize = 1742822;
         file.state = MessageState::Accepted;
-        file.createdAt = now;
+        file.createdAt = now.addSecs(-60);
         messages.upsert(file);
         ChatMessage reply = text;
         reply.id = QStringLiteral("3");
@@ -77,7 +154,7 @@ private slots:
         reply.seq = QStringLiteral("3");
         reply.text = QStringLiteral("这是最新一版，附件里有完整的数据。");
         reply.state = MessageState::Accepted;
-        reply.createdAt = now.addSecs(10);
+        reply.createdAt = now.addSecs(-40);
         messages.upsert(reply);
         QTemporaryDir previewDirectory;
         QVERIFY(previewDirectory.isValid());
@@ -92,10 +169,10 @@ private slots:
         picturePainter.end();
         QVERIFY(picture.save(thumbnailPath));
         ChatMessage image = text;
-        image.id = QStringLiteral("4");
-        image.clientMsgId = QStringLiteral("m-4");
+        image.id = QStringLiteral("5");
+        image.clientMsgId = QStringLiteral("m-5");
         image.senderId = QStringLiteral("2");
-        image.seq = QStringLiteral("4");
+        image.seq = QStringLiteral("5");
         image.kind = MessageKind::Image;
         image.attachmentId = QStringLiteral("902");
         image.fileName = QStringLiteral("界面截图.png");
@@ -105,7 +182,12 @@ private slots:
         image.localPath = thumbnailPath;
         image.attachmentMetadataReady = true;
         image.createdAt = now.addSecs(30);
-        messages.upsert(image);
+        ChatMessage followup = text;
+        followup.id = followup.seq = QStringLiteral("4");
+        followup.clientMsgId = QStringLiteral("m-4");
+        followup.createdAt = now;
+        followup.text = group.lastMessage;
+        messages.upsert(followup);
 
         MainWindow window(&conversations, &messages);
         UserProfile user;
@@ -115,7 +197,7 @@ private slots:
         window.setCurrentUser(user);
         window.setConnectionStatus(QStringLiteral("在线"));
         window.setSyncStatus(QStringLiteral("已同步"));
-        window.setConversations({group, peer});
+        window.setConversations(summaries);
         QSignalSpy requested(&window, &MainWindow::memberListRequested);
         window.resize(1240, 760);
         window.show();
@@ -123,7 +205,13 @@ private slots:
 
         auto *conversationList = window.findChild<QListView *>(QStringLiteral("conversationList"));
         QVERIFY(conversationList);
-        QVERIFY(conversationList->model()->rowCount() == 2);
+        QCOMPARE(conversationList->model()->rowCount(), summaries.size());
+        const auto nav = window.findChildren<QPushButton *>("navButton");
+        QCOMPARE(nav.size(), 5);
+        for (auto *button : nav) {
+            QVERIFY(!button->icon().isNull());
+            QVERIFY(button->height() >= 40);
+        }
         const QModelIndex first = conversationList->model()->index(0, 0);
         const QRect firstRect = conversationList->visualRect(first);
         QTest::mouseClick(conversationList->viewport(), Qt::LeftButton, Qt::NoModifier, firstRect.center());
@@ -155,10 +243,16 @@ private slots:
             QVERIFY(!pixmap.isNull());
             QVERIFY(pixmap.save(previewPath));
         }
+        messages.upsert(image);
+        QCoreApplication::processEvents();
+        if (!previewPath.isEmpty())
+            QVERIFY(window.grab().save(previewPath + ".image.png"));
         membersButton->click();
         QCOMPARE(requested.size(), 1);
         QTRY_VERIFY(panel->isVisible());
         QTRY_VERIFY(header->geometry().right() < panel->geometry().left());
+        if (!previewPath.isEmpty())
+            QVERIFY(window.grab().save(previewPath + ".members.png"));
         filter->setText("lin");
         QVERIFY(members->item(0)->isHidden());
         QVERIFY(!members->item(1)->isHidden());
@@ -173,7 +267,7 @@ private slots:
         auto *search = window.findChild<QLineEdit *>("conversationSearch");
         QTest::keyClick(&window, Qt::Key_K, Qt::ControlModifier);
         QTRY_VERIFY(search->hasFocus());
-        search->setText(QStringLiteral("许知"));
+        search->setText(QStringLiteral("时间合适吗"));
         QCOMPARE(conversationList->model()->rowCount(), 1);
         const auto rect = conversationList->visualRect(conversationList->model()->index(0, 0));
         QTest::mouseClick(conversationList->viewport(), Qt::LeftButton, Qt::NoModifier, rect.center());
@@ -181,6 +275,14 @@ private slots:
         QVERIFY(!membersButton->isVisible());
         window.setGroupMembers(group.id, people);
         QCOMPARE(members->count(), 0);
+        ChatMessage direct = text;
+        direct.conversationId = peer.id;
+        direct.senderId = peer.peerId;
+        direct.text = peer.lastMessage;
+        messages.replace({direct});
+        QCoreApplication::processEvents();
+        if (!previewPath.isEmpty())
+            QVERIFY(window.grab().save(previewPath + ".direct.png"));
         QVERIFY(composer->toPlainText().isEmpty());
         search->clear();
         QTest::mouseClick(conversationList->viewport(), Qt::LeftButton, Qt::NoModifier, firstRect.center());
@@ -192,6 +294,9 @@ private slots:
         window.resetForAccountChange();
         QVERIFY(composer->toPlainText().isEmpty());
         QVERIFY(!composer->isEnabled());
+        window.setConnectionStatus(QStringLiteral("离线"));
+        if (!previewPath.isEmpty())
+            QVERIFY(window.grab().save(previewPath + ".empty.png"));
     }
 };
 

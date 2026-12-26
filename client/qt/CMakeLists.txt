@@ -7,11 +7,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Network WebSockets Sql Concurrent)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Svg Network WebSockets Sql Concurrent)
 qt_standard_project_setup(REQUIRES 6.8)
 # 客户端全部界面均由 C++ 构建，没有 .ui 文件；当前 MSYS2 的 uic 无法启动，因此禁用未使用的 UIC 探测。
 set(CMAKE_AUTOUIC OFF)
 find_package(Qt6 6.8 QUIET COMPONENTS Test)
+
+add_library(goim_theme OBJECT src/ui/Theme.h src/ui/Theme.cpp resources/resources.qrc)
+set_target_properties(goim_theme PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
+target_include_directories(goim_theme PUBLIC src)
+target_link_libraries(goim_theme PUBLIC Qt6::Widgets Qt6::Svg)
 
 set(GOIM_CLIENT_SOURCES
     src/main.cpp
@@ -64,13 +69,13 @@ set(GOIM_CLIENT_SOURCES
     src/ui/MainWindow.cpp
     src/ui/SettingsDialog.h
     src/ui/SettingsDialog.cpp
-    resources/resources.qrc
 )
 
 qt_add_executable(goim_client WIN32 ${GOIM_CLIENT_SOURCES})
 set_target_properties(goim_client PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
 target_include_directories(goim_client PRIVATE src)
 target_link_libraries(goim_client PRIVATE
+    goim_theme
     Qt6::Widgets
     Qt6::Network
     Qt6::WebSockets
@@ -96,11 +101,10 @@ if (TARGET Qt6::Test)
         src/controllers/AuthController.cpp
         src/managers/SessionManager.cpp
         src/ui/LoginWindow.cpp
-        resources/resources.qrc
     )
     set_target_properties(goim_client_registration_tests PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
     target_include_directories(goim_client_registration_tests PRIVATE src)
-    target_link_libraries(goim_client_registration_tests PRIVATE Qt6::Test Qt6::Widgets Qt6::Network)
+    target_link_libraries(goim_client_registration_tests PRIVATE Qt6::Test goim_theme Qt6::Network)
     add_test(NAME goim_client_registration_tests COMMAND goim_client_registration_tests)
 
     qt_add_executable(goim_client_tests
@@ -148,11 +152,16 @@ if (TARGET Qt6::Test)
     )
     set_target_properties(goim_client_delegate_tests PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
     target_include_directories(goim_client_delegate_tests PRIVATE src)
-    target_link_libraries(goim_client_delegate_tests PRIVATE Qt6::Test Qt6::Widgets)
+    target_link_libraries(goim_client_delegate_tests PRIVATE Qt6::Test goim_theme)
     add_test(NAME goim_client_delegate_tests COMMAND goim_client_delegate_tests)
 
     qt_add_executable(goim_client_window_tests
         tests/tst_mainwindow.cpp
+        src/network/HttpClient.cpp
+        src/controllers/SocialController.cpp
+        src/managers/SessionManager.cpp
+        src/ui/ContactsDialog.cpp
+        src/ui/GroupDialog.cpp
         src/protocol/Protocol.h
         src/protocol/Protocol.cpp
         src/protocol/Types.h
@@ -170,11 +179,10 @@ if (TARGET Qt6::Test)
         src/ui/SettingsDialog.cpp
         src/ui/MainWindow.h
         src/ui/MainWindow.cpp
-        resources/resources.qrc
     )
     set_target_properties(goim_client_window_tests PROPERTIES AUTOMOC_COMPILER_PREDEFINES OFF)
     target_include_directories(goim_client_window_tests PRIVATE src)
-    target_link_libraries(goim_client_window_tests PRIVATE Qt6::Test Qt6::Widgets)
+    target_link_libraries(goim_client_window_tests PRIVATE Qt6::Test goim_theme Qt6::Network)
     add_test(NAME goim_client_window_tests COMMAND goim_client_window_tests)
 
     qt_add_executable(goim_client_thumbnail_tests

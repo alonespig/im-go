@@ -1,9 +1,10 @@
 #include "ui/ConversationDelegate.h"
 
 #include "models/ConversationModel.h"
+#include "ui/Avatar.h"
+#include "ui/Theme.h"
 
 #include <QDateTime>
-#include "ui/Avatar.h"
 #include <QFontMetrics>
 #include <QLocale>
 #include <QPainter>
@@ -41,16 +42,17 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
                                  const QModelIndex &index) const
 {
     painter->save();
+    painter->setClipRect(option.rect, Qt::IntersectClip);
     painter->setRenderHint(QPainter::Antialiasing, true);
     const QRect row = option.rect.adjusted(8, 0, -8, -1);
     const bool selected = option.state & QStyle::State_Selected;
     if (selected || (option.state & QStyle::State_MouseOver)) {
         painter->setPen(Qt::NoPen);
-        painter->setBrush(selected ? QColor("#DFECE6") : QColor("#E7EFEB"));
+        painter->setBrush(selected ? Theme::selection : Theme::hover);
         painter->drawRoundedRect(row, 4, 4);
         if (selected) {
-            painter->setBrush(QColor("#177B5D"));
-            painter->drawRoundedRect(QRect(row.left(), row.top() + 13, 3, 40), 1.5, 1.5);
+            painter->setBrush(Theme::accent);
+            painter->drawRoundedRect(QRect(row.left(), row.top() + 19, 3, 28), 1.5, 1.5);
         }
     }
     const QString name = index.data(ConversationModel::PeerNameRole).toString();
@@ -59,7 +61,8 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
 
     const QRect avatar(row.left() + 11, row.top() + 12, 42, 42);
     Avatar::paint(*painter, avatar, index.data(ConversationModel::AvatarPathRole).toString(),
-                  index.data(ConversationModel::TypeRole).toInt() == 2);
+                  index.data(ConversationModel::TypeRole).toInt() == 2,
+                  index.data(ConversationModel::PeerIdRole).toString());
 
     const int textLeft = avatar.right() + 11;
     const int right = row.right() - 12;
@@ -72,17 +75,17 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     const QRect timeRect(right - timeWidth, row.top() + 10, timeWidth, 22);
 
     QFont nameFont = option.font;
-    nameFont.setPixelSize(14);
-    nameFont.setBold(true);
+    nameFont.setPixelSize(15);
+    nameFont.setWeight(QFont::DemiBold);
     painter->setFont(nameFont);
-    painter->setPen(QColor(QStringLiteral("#1E3430")));
+    painter->setPen(Theme::text);
     const int titleWidth = qMax(0, timeRect.left() - 8 - textLeft);
     painter->drawText(QRect(textLeft, row.top() + 10, titleWidth, 22),
                       Qt::AlignLeft | Qt::AlignVCenter,
                       QFontMetrics(nameFont).elidedText(name, Qt::ElideRight, titleWidth));
 
     painter->setFont(metaFont);
-    painter->setPen(QColor(QStringLiteral("#576D65")));
+    painter->setPen(Theme::secondary);
     painter->drawText(timeRect, Qt::AlignRight | Qt::AlignVCenter, timeText);
 
     int pendingLeft = right;
@@ -100,7 +103,7 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     if (unread > 0) {
         const QString count = unread > 99 ? QStringLiteral("99+") : QString::number(unread);
         painter->setPen(Qt::NoPen);
-        painter->setBrush(QColor(QStringLiteral("#AF3E4D")));
+        painter->setBrush(Theme::unread);
         painter->drawRoundedRect(badge, 9, 9);
         painter->setPen(Qt::white);
         painter->drawText(badge, Qt::AlignCenter, count);

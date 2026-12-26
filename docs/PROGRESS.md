@@ -794,3 +794,11 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 - 在 `server/` 执行 `go test -count=1 ./...`、`go vet ./...`、`go build ./...`，均通过。未启用外部服务集成测试，文中的双节点与故障演练结论引用既有验收记录。
 - 使用 `node --input-type=module` 调用 Mermaid 11.17.2 的 `parse` 和 `render`，5 个流程图均通过解析和 jsdom 结构检查。测试使用模拟尺寸，未验证各 Markdown 阅读器中的实际排版。消息 JSON 解析成功，25 处相对链接目标均存在。
 - 代码走读发现会话摘要的最后一条消息预览可能跨越入群边界。已在导读第 6 节标记，尚未通过集成场景确认。
+
+### Qt 浅蓝主题与 Fluent 图标
+
+- 按已选定的 Windows 11 Fluent 控件风格和简约蓝色方案，保留 Qt Widgets、原生窗口、会话模型与自绘消息列表。使用 QPalette、共享颜色和 QSS 统一登录、注册、聊天、联系人、群组与设置。将编辑器和底部操作栏合并为 124 px 输入区，Tab 可切换到发送按钮。
+- 加入 Qt SVG 模块并嵌入 15 个 Microsoft Fluent System Icons 及 MIT 许可。导航选中时使用填充图标，缺省个人头像按用户 ID 使用稳定的占位色。继续优先展示用户自行上传的头像。
+- 使用本机安装的 `build-fluentqt-gui` 技能核对列表、输入和图标规范。继续使用原有窗口与控件，未迁移到 FluentQt 窗口框架。当前版本固定浅色，无独立深色模式或 Mica 效果。
+- 执行 `cmake --build client/qt/build-qt6 -j 4` 成功。在 offscreen 和 Windows 原生平台分别运行 `ctest --test-dir client/qt/build-qt6 --output-on-failure`，两次均为 7/7 通过。使用 `GOIM_LOGIN_PREVIEW_PATH`、`GOIM_REGISTER_PREVIEW_PATH` 和 `GOIM_UI_PREVIEW_PATH` 留存本地 Qt 窗口截图，检查 125% 缩放、1240×760 和 900×600 布局，覆盖注册头像、会话与成员搜索、单聊、群聊、好友申请、联系人、群组、设置和离线空状态。
+- 本次使用本地示例数据和回环测试服务，未对真实服务、MinIO 或跨节点链路做集成验收。

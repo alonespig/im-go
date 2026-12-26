@@ -24,7 +24,7 @@
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QDir>
-#include <QFile>
+#include "ui/Theme.h"
 #include <QFileInfo>
 #include <QFileDialog>
 #include <QDesktopServices>
@@ -39,9 +39,7 @@ int main(int argc, char *argv[])
     application.setApplicationName(QStringLiteral("GoIM"));
     application.setOrganizationName(QStringLiteral("GoIM"));
 
-    QFile themeFile(QStringLiteral(":/theme/theme.qss"));
-    if (themeFile.open(QIODevice::ReadOnly | QIODevice::Text))
-        application.setStyleSheet(QString::fromUtf8(themeFile.readAll()));
+    Theme::apply();
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("GoIM Qt 桌面客户端"));

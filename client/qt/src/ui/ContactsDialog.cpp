@@ -1,6 +1,7 @@
 #include "ui/ContactsDialog.h"
 
 #include "controllers/SocialController.h"
+#include "ui/Avatar.h"
 
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -30,7 +31,7 @@ ContactsDialog::ContactsDialog(SocialController *social, QWidget *parent)
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(16, 14, 16, 14);
     layout->setSpacing(10);
-    auto *title = new QLabel(QStringLiteral("联系人管理"), this);
+    auto *title = new QLabel(QStringLiteral("联系人"), this);
     title->setObjectName(QStringLiteral("paneTitle"));
     layout->addWidget(title);
     auto *tabs = new QTabWidget(this);
@@ -62,12 +63,13 @@ QWidget *ContactsDialog::createSearchPage()
     m_search = new QLineEdit(page);
     m_search->setPlaceholderText(QStringLiteral("输入用户名或昵称搜索"));
     auto *searchButton = new QPushButton(QStringLiteral("搜索"), page);
-    searchButton->setObjectName(QStringLiteral("primaryButton"));
+    searchButton->setObjectName(QStringLiteral("secondaryButton"));
     searchRow->addWidget(m_search, 1);
     searchRow->addWidget(searchButton);
     layout->addLayout(searchRow);
     m_searchResults = new QListWidget(page);
     m_searchResults->setMinimumHeight(160);
+    m_searchResults->setIconSize(QSize(32, 32));
     layout->addWidget(m_searchResults, 1);
     auto *form = new QFormLayout();
     m_selectedUser = new QLineEdit(page);
@@ -105,6 +107,7 @@ QWidget *ContactsDialog::createRequestsPage()
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
     m_requests = new QListWidget(page);
+    m_requests->setIconSize(QSize(32, 32));
     layout->addWidget(m_requests, 1);
     auto *buttons = new QHBoxLayout();
     auto *accept = new QPushButton(QStringLiteral("接受"), page);
@@ -137,6 +140,7 @@ QWidget *ContactsDialog::createFriendsPage()
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
     m_friends = new QListWidget(page);
+    m_friends->setIconSize(QSize(32, 32));
     layout->addWidget(m_friends, 1);
     auto *buttons = new QHBoxLayout();
     auto *chat = new QPushButton(QStringLiteral("发起单聊"), page);
@@ -193,7 +197,7 @@ void ContactsDialog::updateSearchResults(const QVector<UserProfile> &users)
     m_selectedUserId.clear();
     m_selectedUser->clear();
     for (const UserProfile &user : users) {
-        auto *item = new QListWidgetItem(displayName(user), m_searchResults);
+        auto *item = new QListWidgetItem(QIcon(Avatar::pixmap(32, user.avatarPath, false, user.id)), displayName(user), m_searchResults);
         item->setData(Qt::UserRole, user.id);
     }
     setStatus(users.isEmpty() ? QStringLiteral("未找到匹配用户") : QStringLiteral("找到 %1 位用户").arg(users.size()));
@@ -203,7 +207,7 @@ void ContactsDialog::updateRequests(const QVector<FriendRequestItem> &requests)
 {
     m_requests->clear();
     for (const FriendRequestItem &request : requests) {
-        auto *item = new QListWidgetItem(
+        auto *item = new QListWidgetItem(QIcon(Avatar::pixmap(32, {}, false, request.requesterId)),
             QStringLiteral("%1  ·  %2").arg(request.requesterName.isEmpty() ? request.requesterId : request.requesterName,
                                               request.remark.isEmpty() ? QStringLiteral("无备注") : request.remark),
             m_requests);
@@ -217,7 +221,7 @@ void ContactsDialog::updateFriends(const QVector<UserProfile> &friends)
 {
     m_friends->clear();
     for (const UserProfile &user : friends) {
-        auto *item = new QListWidgetItem(displayName(user), m_friends);
+        auto *item = new QListWidgetItem(QIcon(Avatar::pixmap(32, user.avatarPath, false, user.id)), displayName(user), m_friends);
         item->setData(Qt::UserRole, user.id);
     }
 }

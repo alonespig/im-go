@@ -88,8 +88,19 @@ QWidget *GroupDialog::createCreatePage()
     auto *lists = new QHBoxLayout();
     m_searchResults = new QListWidget(page);
     m_selectedMembers = new QListWidget(page);
-    lists->addWidget(m_searchResults);
-    lists->addWidget(m_selectedMembers);
+    lists->setSpacing(12);
+    auto addColumn = [page, lists](const QString &heading, QListWidget *view) {
+        auto *column = new QVBoxLayout;
+        auto *label = new QLabel(heading, page);
+        label->setObjectName(QStringLiteral("mutedText"));
+        label->setBuddy(view);
+        view->setAccessibleName(heading);
+        column->addWidget(label);
+        column->addWidget(view, 1);
+        lists->addLayout(column, 1);
+    };
+    addColumn(QStringLiteral("搜索结果"), m_searchResults);
+    addColumn(QStringLiteral("待邀请成员"), m_selectedMembers);
     layout->addLayout(lists, 1);
     auto *actions = new QHBoxLayout();
     auto *add = new QPushButton(QStringLiteral("添加选中成员"), page);

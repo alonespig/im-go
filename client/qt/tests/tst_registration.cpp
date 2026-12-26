@@ -1,6 +1,7 @@
 #include "controllers/AuthController.h"
 #include "managers/SessionManager.h"
 #include "ui/LoginWindow.h"
+#include "ui/Theme.h"
 
 #include <QLabel>
 #include <QLineEdit>
@@ -16,16 +17,19 @@ class RegistrationTest final : public QObject {
 private slots:
     void chooseAndRemoveAvatar()
     {
-        QFile theme(QStringLiteral(":/theme/theme.qss"));
-        QVERIFY(theme.open(QIODevice::ReadOnly));
-        qApp->setStyleSheet(QString::fromUtf8(theme.readAll()));
+        Theme::apply();
         LoginWindow window;
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const QString loginPreview = qEnvironmentVariable("GOIM_LOGIN_PREVIEW_PATH");
+        if (!loginPreview.isEmpty())
+            QVERIFY(window.grab().save(loginPreview));
         window.findChild<QStackedWidget *>()->currentWidget()->findChild<QPushButton *>("linkButton")->click();
         auto *page = window.findChild<QStackedWidget *>()->currentWidget();
         auto *choose = page->findChild<QPushButton *>("chooseAvatar");
         QVERIFY(choose && choose->isVisible());
+        QVERIFY(!page->findChild<QLabel *>("avatarPreview")->pixmap().isNull());
+        QCOMPARE(choose->palette().color(QPalette::ButtonText), Theme::accent);
         const QString preview = qEnvironmentVariable("GOIM_REGISTER_PREVIEW_PATH");
         if (!preview.isEmpty())
             QVERIFY(window.grab().save(preview));

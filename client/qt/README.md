@@ -1,6 +1,6 @@
 # GoIM Qt 桌面客户端
 
-本目录是独立 CMake 工程，固定使用 Qt 6、C++17、Widgets、Network、WebSockets、SQL（SQLite）与 Qt Test。它与 `server/` 的 Go 模块和构建流程完全独立。
+本目录是独立 CMake 工程，使用 Qt 6.8+、C++17、Widgets、Svg、Network、WebSockets、SQL（SQLite）、Concurrent 与 Qt Test。它与 `server/` 的 Go 模块和构建流程完全独立。
 
 ## 当前实现
 
@@ -25,9 +25,17 @@
 - 会话可靠性：支持 pending 重连后同 UUID 重发、永久失败状态、输入框 Enter 发送 / Shift+Enter 换行、WS 认证失效后 Refresh 轮换并重新握手。
 - SQLite 连续游标保持数值语义；摘要、乱序推送和 accepted 均不会用较小 seq 覆盖较大的 `last_seq`。
 - 界面优化（UI-01 至 UI-06）：统一附件卡片布局、会话搜索与线性导航图标、消息头像和时间分隔、草稿与滚动锚点、真实 delivered/read 回执、每文件独立上传/下载进度与取消、有限传输队列、后台缩略图/预览、群成员搜索与角色化确认、发送/接收提示音设置。完整阶段与限制见 `docs/PROGRESS.md`。
-- 测试：Qt Test 覆盖协议/文件名、消息与会话模型、附件和图片 Delegate、主窗口实际渲染截图、线程池缩略图和 SQLite v1→v2 迁移；当前 6/6 通过。
+- Qt Test 的 7 组测试覆盖注册和头像、协议与文件名、模型、自绘列表、窗口交互、缩略图和 SQLite 迁移。
+
+## 浅蓝主题与资源
+
+客户端采用固定浅色外观，原生 Qt Widgets 保留现有窗口与消息模型。颜色由 `src/ui/Theme.h` 和 `Theme.cpp` 集中设置，`resources/theme.qss` 控制间距、边框和交互状态。会话列表和消息气泡使用同一套颜色。更换头像和上传逻辑保持不变。
+
+导航、头像占位和编辑区使用 [Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) 的 15 个 SVG，来自 `@fluentui/svg-icons` 1.1.348。[MIT 许可文件](resources/fluent/LICENSE) 随图标一起编入资源。构建需要 Qt SVG 开发模块，Windows 部署时需保留 `Qt6Svg.dll`。无需安装 npm、Codex 技能或 FluentQt 控件库即可构建。
 
 ## 构建
+
+在当前 Windows 环境中，从仓库根目录执行 `./scripts/build-client.ps1` 可完成编译、部署运行库与测试。默认启动文件为 `client/qt/build-qt6/goim_client.exe`。下方为自选构建目录的 CMake 示例。
 
 ```powershell
 cmake -S client/qt -B client/qt/build -G "MinGW Makefiles" `

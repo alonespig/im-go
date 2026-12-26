@@ -78,13 +78,16 @@ SettingsDialog::SettingsDialog(QWidget *parent)
     layout->addLayout(soundForm);
 
     auto *hint = new QLabel(
-        QStringLiteral("设置仅保存在本机，不会同步到其他设备，也不会修改服务器消息状态。"), this);
+        QStringLiteral("快捷键与通知设置仅保存在本机。"), this);
     hint->setObjectName(QStringLiteral("mutedText"));
     hint->setWordWrap(true);
     layout->addWidget(hint);
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel | QDialogButtonBox::Save, this);
-    buttons->button(QDialogButtonBox::Save)->setText(QStringLiteral("保存"));
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
+    auto *saveButton = new QPushButton(QStringLiteral("保存"), buttons);
+    saveButton->setObjectName(QStringLiteral("primaryButton"));
+    saveButton->setDefault(true);
+    buttons->addButton(saveButton, QDialogButtonBox::AcceptRole);
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     connect(buttons, &QDialogButtonBox::accepted, this, [this]() {
         save();

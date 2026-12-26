@@ -1,5 +1,6 @@
 #include "ui/MainWindow.h"
 #include "ui/Avatar.h"
+#include "ui/Theme.h"
 
 #include "models/ConversationFilterModel.h"
 #include "models/MessageModel.h"
@@ -21,9 +22,6 @@
 #include <QListView>
 #include <QListWidget>
 #include <QShortcut>
-#include <QPainter>
-#include <QPainterPath>
-#include <QPixmap>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollBar>
@@ -35,76 +33,6 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
-
-namespace {
-QIcon navigationIcon(const QString &kind, const QColor &color = QColor("#D6E7E0"))
-{
-    QPixmap pixmap(40, 40);
-    pixmap.setDevicePixelRatio(2.0);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    QPen pen(color, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    painter.setPen(pen);
-    painter.setBrush(Qt::NoBrush);
-    if (kind == QStringLiteral("消息")) {
-        painter.drawRoundedRect(QRectF(3, 4, 14, 10), 3, 3);
-        painter.drawLine(QPointF(6, 14), QPointF(5, 17));
-        painter.drawLine(QPointF(5, 17), QPointF(9, 14));
-        painter.drawLine(QPointF(6.5, 8), QPointF(13.5, 8));
-        painter.drawLine(QPointF(6.5, 11), QPointF(11.5, 11));
-    } else if (kind == QStringLiteral("联系人")) {
-        painter.drawEllipse(QRectF(7, 3, 6, 6));
-        painter.drawArc(QRectF(4, 9, 12, 9), 15 * 16, 150 * 16);
-    } else if (kind == QStringLiteral("群组")) {
-        painter.drawEllipse(QRectF(5, 4, 4.5, 4.5));
-        painter.drawEllipse(QRectF(10.5, 4, 4.5, 4.5));
-        painter.drawArc(QRectF(2.5, 9, 8, 7), 20 * 16, 140 * 16);
-        painter.drawArc(QRectF(9.5, 9, 8, 7), 20 * 16, 140 * 16);
-    } else if (kind == QStringLiteral("设置")) {
-        painter.drawEllipse(QRectF(6, 6, 8, 8));
-        painter.drawEllipse(QRectF(8.5, 8.5, 3, 3));
-        for (int angle = 0; angle < 360; angle += 45) {
-            painter.save();
-            painter.translate(10, 10);
-            painter.rotate(angle);
-            painter.drawLine(QPointF(0, -6), QPointF(0, -7.5));
-            painter.restore();
-        }
-    } else if (kind == QStringLiteral("新建")) {
-        painter.drawLine(4, 10, 16, 10);
-        painter.drawLine(10, 4, 10, 16);
-    } else if (kind == QStringLiteral("搜索")) {
-        painter.drawEllipse(QRectF(3, 3, 10, 10));
-        painter.drawLine(12, 12, 17, 17);
-    } else if (kind == QStringLiteral("图片")) {
-        painter.drawRoundedRect(QRectF(2.5, 3.5, 15, 13), 1.5, 1.5);
-        painter.drawEllipse(QPointF(7, 8), 1.3, 1.3);
-        painter.drawPolyline(QPolygonF{{3, 15}, {7, 11}, {10, 14}, {14, 9}, {17, 12}});
-    } else if (kind == QStringLiteral("附件")) {
-        QPainterPath path;
-        path.moveTo(8, 14);
-        path.lineTo(15, 7);
-        path.cubicTo(18, 4, 14, 1, 11.5, 3.5);
-        path.lineTo(4, 11);
-        path.cubicTo(-0.5, 16, 6, 21, 10, 17);
-        path.lineTo(17, 10);
-        painter.drawPath(path);
-    } else if (kind == QStringLiteral("发送")) {
-        painter.drawPolygon(QPolygonF{{2, 9}, {18, 3}, {12, 18}, {9, 12}});
-        painter.drawLine(9, 12, 18, 3);
-    } else if (kind == QStringLiteral("退出")) {
-        painter.drawLine(QPointF(10, 3.5), QPointF(4, 3.5));
-        painter.drawLine(QPointF(4, 3.5), QPointF(4, 16.5));
-        painter.drawLine(QPointF(4, 16.5), QPointF(10, 16.5));
-        painter.drawLine(QPointF(8, 10), QPointF(17, 10));
-        painter.drawLine(QPointF(17, 10), QPointF(14, 7));
-        painter.drawLine(QPointF(17, 10), QPointF(14, 13));
-    }
-    painter.end();
-    return QIcon(pixmap);
-}
-}
 
 MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages, QWidget *parent)
     : QMainWindow(parent)
@@ -206,22 +134,21 @@ void MainWindow::showConversation(const QModelIndex &index)
     m_composer->setFocus();
 }
 
-QPushButton *MainWindow::createNavButton(const QString &text, const QString &hint)
+QPushButton *MainWindow::createNavButton(const QString &text, const QString &glyph, bool selectable)
 {
-    auto *button = new QPushButton(text, this);
+    auto *button = new QPushButton(this);
     button->setObjectName(QStringLiteral("navButton"));
-    button->setCheckable(true);
-    button->setToolTip(hint);
+    button->setCheckable(selectable);
+    button->setToolTip(text);
     button->setAccessibleName(text);
-    const QIcon icon = navigationIcon(text);
-    if (!icon.isNull()) {
-        button->setIcon(icon);
-        button->setIconSize(QSize(20, 20));
-        button->setText(QString());
-        button->setFixedSize(44, 44);
-    } else {
-        button->setFixedSize(52, 44);
+    QIcon icon = Theme::icon(glyph + QStringLiteral("_24_regular"), 24);
+    if (selectable) {
+        icon.addPixmap(Theme::glyph(glyph + QStringLiteral("_24_filled"), Theme::accent, 24),
+                       QIcon::Normal, QIcon::On);
     }
+    button->setIcon(icon);
+    button->setIconSize(QSize(24, 24));
+    button->setFixedSize(44, 44);
     return button;
 }
 
@@ -244,20 +171,15 @@ QWidget *MainWindow::createNavigation()
 
     auto *group = new QButtonGroup(nav);
     group->setExclusive(true);
-    const QStringList captions{QStringLiteral("消息"), QStringLiteral("联系人"), QStringLiteral("群组")};
-    for (int i = 0; i < captions.size(); ++i) {
-        auto *button = createNavButton(captions.at(i), captions.at(i));
-        group->addButton(button, i);
+    m_messagesNav = createNavButton(QStringLiteral("消息"), QStringLiteral("chat"), true);
+    m_contactsNav = createNavButton(QStringLiteral("联系人"), QStringLiteral("contact_card"), true);
+    auto *groups = createNavButton(QStringLiteral("群组"), QStringLiteral("people_team"));
+    group->addButton(m_messagesNav, 0);
+    group->addButton(m_contactsNav, 1);
+    group->addButton(groups, 2);
+    m_messagesNav->setChecked(true);
+    for (auto *button : {m_messagesNav, m_contactsNav, groups})
         layout->addWidget(button, 0, Qt::AlignHCenter);
-        if (i == 0) {
-            m_messagesNav = button;
-            button->setChecked(true);
-        } else if (i == 1) {
-            m_contactsNav = button;
-        } else {
-            button->setCheckable(false);
-        }
-    }
     connect(group, &QButtonGroup::idClicked, this, [this](int id) {
         if (id == 0)
             showConversationWorkspace();
@@ -273,12 +195,10 @@ QWidget *MainWindow::createNavigation()
     m_realtimeStatus->setAlignment(Qt::AlignCenter);
     m_realtimeStatus->setWordWrap(true);
 
-    auto *settings = createNavButton(QStringLiteral("设置"), QStringLiteral("打开设置"));
-    settings->setCheckable(false);
+    auto *settings = createNavButton(QStringLiteral("设置"), QStringLiteral("settings"));
     connect(settings, &QPushButton::clicked, this, &MainWindow::settingsRequested);
     layout->addWidget(settings, 0, Qt::AlignHCenter);
-    auto *logout = createNavButton(QStringLiteral("退出"), QStringLiteral("退出当前账号"));
-    logout->setCheckable(false);
+    auto *logout = createNavButton(QStringLiteral("退出当前账号"), QStringLiteral("sign_out"));
     connect(logout, &QPushButton::clicked, this, &MainWindow::logoutRequested);
     layout->addWidget(logout, 0, Qt::AlignHCenter);
     layout->addWidget(m_realtimeStatus);
@@ -302,9 +222,10 @@ QWidget *MainWindow::createConversationPane()
     title->setObjectName(QStringLiteral("paneTitle"));
     topLayout->addWidget(title);
     topLayout->addStretch();
-    auto *start = new QPushButton(navigationIcon(QStringLiteral("新建"), QColor("#385D50")), {}, top);
+    auto *start = new QPushButton(Theme::icon(QStringLiteral("add_20_regular"), 20, Theme::accent), {}, top);
     start->setObjectName(QStringLiteral("newChat"));
     start->setFixedSize(34, 34);
+    start->setIconSize(QSize(20, 20));
     start->setToolTip(QStringLiteral("从联系人发起聊天"));
     start->setAccessibleName(start->toolTip());
     connect(start, &QPushButton::clicked, this, &MainWindow::contactsRequested);
@@ -313,7 +234,7 @@ QWidget *MainWindow::createConversationPane()
 
     m_search = new QLineEdit(pane);
     auto *search = m_search;
-    search->addAction(navigationIcon(QStringLiteral("搜索"), QColor("#526E64")), QLineEdit::LeadingPosition);
+    search->addAction(Theme::icon(QStringLiteral("search_20_regular"), 20, Theme::secondary), QLineEdit::LeadingPosition);
     auto *shortcut = new QShortcut(QKeySequence(QStringLiteral("Ctrl+K")), this);
     connect(shortcut, &QShortcut::activated, this, [this]() {
         showConversationWorkspace();
@@ -386,7 +307,7 @@ QWidget *MainWindow::createChatPane()
     m_chatTitle->setObjectName(QStringLiteral("chatTitle"));
     m_groupMembersButton = new QPushButton(QStringLiteral("群成员"), header);
     m_groupMembersButton->setObjectName(QStringLiteral("secondaryButton"));
-    m_groupMembersButton->setIcon(navigationIcon(QStringLiteral("群组"), QColor("#385D50")));
+    m_groupMembersButton->setIcon(Theme::icon(QStringLiteral("people_24_regular")));
     m_groupMembersButton->hide();
     m_syncStatus = new QLabel(QStringLiteral("未同步"), header);
     m_syncStatus->setObjectName(QStringLiteral("syncStatus"));
@@ -402,6 +323,9 @@ QWidget *MainWindow::createChatPane()
     m_chatStack = new QStackedWidget(pane);
     auto *empty = new QWidget(m_chatStack);
     auto *emptyLayout = new QVBoxLayout(empty);
+    auto *emptyIcon = new QLabel(empty);
+    emptyIcon->setPixmap(Theme::glyph(QStringLiteral("chat_multiple_24_regular"), QColor("#91ACD9"), 48));
+    emptyIcon->setAlignment(Qt::AlignCenter);
     auto *emptyTitle = new QLabel(QStringLiteral("选择一个会话开始聊天"), empty);
     emptyTitle->setObjectName(QStringLiteral("emptyState"));
     emptyTitle->setAlignment(Qt::AlignCenter);
@@ -409,6 +333,8 @@ QWidget *MainWindow::createChatPane()
     emptyText->setObjectName(QStringLiteral("mutedText"));
     emptyText->setAlignment(Qt::AlignCenter);
     emptyLayout->addStretch();
+    emptyLayout->addWidget(emptyIcon);
+    emptyLayout->addSpacing(8);
     emptyLayout->addWidget(emptyTitle);
     emptyLayout->addWidget(emptyText);
     emptyLayout->addStretch();
@@ -432,12 +358,13 @@ QWidget *MainWindow::createChatPane()
 
     auto *composer = new QFrame(pane);
     composer->setObjectName(QStringLiteral("composer"));
-    composer->setFixedHeight(143);
+    composer->setFixedHeight(124);
     auto *composerLayout = new QVBoxLayout(composer);
-    composerLayout->setContentsMargins(17, 6, 18, 10);
-    composerLayout->setSpacing(3);
+    composerLayout->setContentsMargins(18, 10, 20, 12);
+    composerLayout->setSpacing(6);
     m_composer = new QTextEdit(composer);
     m_composer->setAcceptRichText(false);
+    m_composer->setTabChangesFocus(true);
     m_composer->setMinimumHeight(54);
     m_composer->setMaximumHeight(96);
     m_composer->setPlaceholderText(QStringLiteral("选择会话后输入消息"));
@@ -445,8 +372,9 @@ QWidget *MainWindow::createChatPane()
     auto *actions = new QHBoxLayout();
     auto *tools = new QHBoxLayout;
     tools->setSpacing(5);
-    auto addTool = [composer, tools](const QString &name) {
-        auto *button = new QPushButton(navigationIcon(name, QColor("#385D50")), {}, composer);
+    auto addTool = [composer, tools](const QString &name, const QString &icon) {
+        auto *button = new QPushButton(Theme::icon(icon), {}, composer);
+        button->setIconSize(QSize(20, 20));
         button->setObjectName(QStringLiteral("composerTool"));
         button->setFixedSize(32, 30);
         button->setAccessibleName(name);
@@ -455,10 +383,9 @@ QWidget *MainWindow::createChatPane()
         tools->addWidget(button);
         return button;
     };
-    m_attachButton = addTool(QStringLiteral("附件"));
-    m_imageButton = addTool(QStringLiteral("图片"));
-    tools->addStretch();
-    composerLayout->addLayout(tools);
+    m_attachButton = addTool(QStringLiteral("附件"), QStringLiteral("attach_20_regular"));
+    m_imageButton = addTool(QStringLiteral("图片"), QStringLiteral("image_20_regular"));
+    actions->addLayout(tools);
     m_uploadProgress = new QProgressBar(composer);
     m_uploadProgress->setRange(0, 100);
     m_uploadProgress->setFixedWidth(120);
@@ -470,9 +397,10 @@ QWidget *MainWindow::createChatPane()
     m_actionStatus->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_actionStatus->setObjectName(QStringLiteral("actionStatus"));
     m_sendButton = new QPushButton(QStringLiteral("发送"), composer);
-    m_sendButton->setIcon(navigationIcon(QStringLiteral("发送"), Qt::white));
+    m_sendButton->setIcon(Theme::icon(QStringLiteral("send_20_filled"), 18, Theme::surface));
     m_sendButton->setObjectName(QStringLiteral("primaryButton"));
     m_sendButton->setEnabled(false);
+    QWidget::setTabOrder(m_composer, m_sendButton);
     actions->setSpacing(12);
     actions->addWidget(m_actionStatus, 1);
     actions->addWidget(m_uploadProgress);
@@ -552,7 +480,8 @@ void MainWindow::updateChatHeader()
     const auto title = index.data(ConversationModel::PeerNameRole).toString();
     m_chatTitle->setToolTip(title.toHtmlEscaped());
     m_chatTitle->setText(title);
-    m_chatAvatar->setPixmap(Avatar::pixmap(36, index.data(ConversationModel::AvatarPathRole).toString(), group));
+    m_chatAvatar->setPixmap(Avatar::pixmap(36, index.data(ConversationModel::AvatarPathRole).toString(),
+                                           group, index.data(ConversationModel::PeerIdRole).toString()));
     m_chatAvatar->show();
     QString detail = group ? QStringLiteral("群聊") : QStringLiteral("单聊");
     if (group && m_memberCount >= 0)
@@ -641,12 +570,12 @@ void MainWindow::setGroupMembers(const QString &conversationId, const QVector<Gr
     m_memberCount = members.size();
     m_memberTitle->setText(QStringLiteral("群成员（%1）").arg(m_memberCount));
     QHash<QString, QString> names;
-    const QIcon icon(Avatar::pixmap(28));
     for (const auto &member : members) {
         const QString name = member.nickname.isEmpty() ? member.username : member.nickname;
         names.insert(member.userId, name);
         const QString role = member.role == 2 ? QStringLiteral(" · 群主")
                            : member.role == 1 ? QStringLiteral(" · 管理员") : QString();
+        const QIcon icon(Avatar::pixmap(28, {}, false, member.userId));
         auto *item = new QListWidgetItem(icon, name + role, m_members);
         const QString detail = name + role + QStringLiteral("  @") + member.username;
         item->setData(Qt::UserRole, detail);
@@ -670,7 +599,7 @@ void MainWindow::setCurrentUser(const UserProfile &user)
 {
     const QString displayName = user.nickname.isEmpty() ? user.username : user.nickname;
     m_currentAvatar->setToolTip(displayName.toHtmlEscaped());
-    m_currentAvatar->setPixmap(Avatar::pixmap(38));
+    m_currentAvatar->setPixmap(Avatar::pixmap(38, user.avatarPath, false, user.id));
     if (m_messageDelegate)
         m_messageDelegate->setCurrentUserId(user.id);
     setWindowTitle(QStringLiteral("GoIM — %1").arg(displayName));
@@ -797,6 +726,7 @@ void MainWindow::resetForAccountChange()
     m_messages->clear();
     m_composer->clear();
     m_composer->setEnabled(false);
+    m_composer->setPlaceholderText(QStringLiteral("选择会话后输入消息"));
     m_attachButton->setEnabled(false);
     m_groupMembersButton->hide();
     m_chatTitle->setText(QStringLiteral("GoIM"));
@@ -843,6 +773,13 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_memberPanel->parentWidget() && event->type() == QEvent::Resize)
         positionMemberPanel();
+    if (watched == m_composer && (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut)) {
+        QWidget *dock = m_composer->parentWidget();
+        dock->setProperty("editing", event->type() == QEvent::FocusIn);
+        dock->style()->unpolish(dock);
+        dock->style()->polish(dock);
+        dock->update();
+    }
     if (watched == m_composer && event->type() == QEvent::FocusIn && m_memberPanel->isVisible()
         && m_memberPanel->parentWidget()->width() < 780) {
         m_memberPanel->hide();

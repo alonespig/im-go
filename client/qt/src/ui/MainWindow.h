@@ -70,7 +70,7 @@ private:
     QWidget *createNavigation();
     QWidget *createConversationPane();
     QWidget *createChatPane();
-    QPushButton *createNavButton(const QString &text, const QString &hint);
+    QPushButton *createNavButton(const QString &text, const QString &glyph, bool selectable = false);
     void showConversation(const QModelIndex &index);
     void updateChatHeader();
     void createMemberPanel(QWidget *pane);
