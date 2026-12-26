@@ -120,5 +120,6 @@ Qt 源码不得以“已编译”或“界面完成”表述。
 - 真实隔离 MinIO（独立 Bucket）对象 Put/Open/Remove 生命周期通过。
 - 真实 Docker Kafka 4.1.1 上，两个独立 `goim.exe` 操作系统进程完成“Kafka 不可达期间 accepted→Outbox 重试→恢复真实 Kafka 发布→离线 HTTP 从 MySQL 补拉”的故障恢复测试。
 - 关键并发包 `go test -race` 通过。
+- 隔离 `goim-e2e` Compose 项目实际启动：MySQL、Redis、Apache Kafka、两个同构 Go 节点和 Nginx 全部健康，经 Nginx 18080 的新连接同时命中 node-01/node-02；验收后已清理隔离环境。
 
-仍未完成：Compose 整套容器+Nginx 实际启动、1000 连接/吞吐/P95 压测、真实 MinIO Bucket 上的 Qt 文件上传下载 GUI 操作。项目已接近完整交付，但在这些验收完成前仍不应宣称所有 M8 指标通过。
+仍未完成：1000 连接/吞吐/P95 性能压测、真实 MinIO Bucket 上的 Qt 文件上传下载 GUI 操作。功能与部署实现已完整，但在性能指标实测和真实文件 GUI 流程完成前仍不应宣称所有 M8 指标通过。

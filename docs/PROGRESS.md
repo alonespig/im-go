@@ -500,6 +500,13 @@ ctest --test-dir client/qt/build-qt6          3/3 通过
 
 ### 仍保留的限制
 
-- Docker daemon 当前可用且确认 Kafka 容器运行；Compose 中新增 MySQL/Redis/Kafka/Nginx 多容器整套启动仍会与用户当前服务及 8080 端口冲突，因此未在用户环境执行 `docker compose up`，Compose 仅完成 YAML 解析检查。
+- Compose 已在隔离项目 `goim-e2e` 与端口 18080 实际启动/验收并清理，详见下节；未触碰用户现有 `kafka` 容器和真实业务数据卷。
 - 未执行大规模连接/吞吐/延迟压测；规格中的 1000 连接、100 条/s、P95 ≤300ms 仍是待实测目标。
 - 未操作项目所有者真实 MinIO Bucket 或删除真实测试账号；窗口联调使用独立测试账号。
+
+### Compose + Nginx 实际部署验收
+
+- 将 Nginx 宿主机端口改为 `${GOIM_HTTP_PORT:-8080}:80`，Kafka 改为与当前环境一致的 `apache/kafka:4.1.1` KRaft 配置；Dockerfile 固定到本机已有可复现基础镜像 `golang:1.26.7-alpine` 与 `alpine:3.22`，新增 `.dockerignore` 避免把客户端构建产物送入镜像上下文。
+- 使用隔离项目名与测试凭据执行 `docker compose -p goim-e2e -f deploy/compose.yaml up --build -d`（`GOIM_HTTP_PORT=18080`）：两个 Go 镜像构建成功，MySQL 8.0、Redis 7、Apache Kafka 4.1.1、goim-node1、goim-node2、Nginx 1.27 全部 Up/healthy。
+- `curl http://127.0.0.1:18080/readyz` 返回 HTTP 200，经过 Nginx 连续 12 次新连接请求观测到 `node-01,node-01,node-01,node-02,...`，确认两个节点均接管请求且 `least_conn` 生效。
+- 验收后执行 `docker compose -p goim-e2e ... down -v` 完整清理新环境、网络与测试卷；项目所有者原有 `kafka` 容器保持不变。

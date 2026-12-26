@@ -62,4 +62,4 @@ ctest --test-dir client/qt/build -C Debug --output-on-failure
 
 ## 当前状态
 
-服务端 M0–M7 功能、Qt 6.10.0 客户端、真实 Redis/MinIO/Docker Kafka 自动验收及独立 OS 进程 Outbox 故障恢复均已实现并通过对应测试。Qt 客户端已实际完成登录、注册、会话消息、联系人搜索与群组窗口联调。当前剩余主要是 Compose+Nginx 整套启动和性能压测，准确范围、命令与限制见 [`docs/PROGRESS.md`](docs/PROGRESS.md) 与 [`docs/VERIFICATION.md`](docs/VERIFICATION.md)，接口见 [`docs/API.md`](docs/API.md)。
+服务端 M0–M7 功能、Qt 6.10.0 客户端、真实 Redis/MinIO/Docker Kafka 自动验收、独立 OS 进程 Outbox 故障恢复及隔离 Compose+Nginx 实际部署均已实现并通过对应测试。Qt 客户端已实际完成登录、注册、会话消息、联系人搜索与群组窗口联调。当前剩余主要是性能压测与真实 MinIO Bucket 上的 Qt 文件 GUI 实测，准确范围、命令与限制见 [`docs/PROGRESS.md`](docs/PROGRESS.md) 与 [`docs/VERIFICATION.md`](docs/VERIFICATION.md)，接口见 [`docs/API.md`](docs/API.md)。
