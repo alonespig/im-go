@@ -50,7 +50,8 @@ void AuthController::login(const QString &username, const QString &password)
         });
 }
 
-void AuthController::registerAccount(const QString &username, const QString &password, const QString &nickname)
+void AuthController::registerAccount(const QString &username, const QString &password, const QString &nickname,
+                                     const QByteArray &avatar)
 {
     if (m_busy)
         return;
@@ -61,14 +62,66 @@ void AuthController::registerAccount(const QString &username, const QString &pas
         {QStringLiteral("nickname"), nickname},
     };
     m_http->postJson(QStringLiteral("/api/v1/auth/register"), payload,
-        [this](const QJsonObject &) {
-            setBusy(false);
-            emit registerSucceeded();
+        [this, username, password, avatar](const QJsonObject &user) {
+            if (avatar.isEmpty()) {
+                finishRegistration(false);
+                return;
+            }
+            const QString id = user.value(QStringLiteral("id")).toString();
+            if (!parseDecimalId(id)) {
+                finishRegistration(true);
+                return;
+            }
+            uploadRegistrationAvatar(id, username, password, avatar);
         },
         [this](int, const QString &message) {
             setBusy(false);
             emit errorOccurred(message);
         });
+}
+
+void AuthController::uploadRegistrationAvatar(const QString &userId, const QString &username,
+                                               const QString &password, const QByteArray &avatar)
+{
+    // 只给新账号上传头像，临时令牌不进入桌面端会话或本地缓存。
+    auto *client = new HttpClient(m_http->baseUrl(), this);
+    const QJsonObject payload{
+        {QStringLiteral("username"), username},
+        {QStringLiteral("password"), password},
+        {QStringLiteral("device_id"), QStringLiteral("goim-qt-registration")},
+    };
+    const auto loginFailed = [this, client](int, const QString &) {
+        client->deleteLater();
+        finishRegistration(true);
+    };
+    client->postJson(QStringLiteral("/api/v1/auth/login"), payload,
+        [this, client, userId, avatar, loginFailed](const QJsonObject &data) {
+            const QString token = data.value(QStringLiteral("access_token")).toString();
+            if (token.isEmpty()) {
+                loginFailed(0, {});
+                return;
+            }
+            client->setAccessToken(token);
+            const auto complete = [this, client](bool failed) {
+                client->postJson(QStringLiteral("/api/v1/auth/logout"), {},
+                    [client](const QJsonObject &) { client->deleteLater(); },
+                    [client](int, const QString &) { client->deleteLater(); });
+                finishRegistration(failed);
+            };
+            if (data.value(QStringLiteral("user")).toObject().value(QStringLiteral("id")).toString() != userId) {
+                complete(true);
+                return;
+            }
+            client->uploadAvatar(avatar,
+                [complete](const QJsonObject &) { complete(false); },
+                [complete](int, const QString &) { complete(true); });
+        }, loginFailed);
+}
+
+void AuthController::finishRegistration(bool avatarFailed)
+{
+    setBusy(false);
+    emit registerSucceeded(avatarFailed);
 }
 
 void AuthController::logout()

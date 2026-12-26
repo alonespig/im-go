@@ -4,6 +4,7 @@
 
 ## 当前实现
 
+- 注册时可从本机选择、预览、更换或移除个人头像。支持 PNG、JPEG、GIF，安装 Qt WebP 插件时还支持 WebP。原图最大 5 MiB、单边不超过 12000 像素、总计不超过 4000 万像素。只有点击“创建账号”且注册成功后才上传，失败后可登录并在设置中补传。
 - 登录/注册窗口：用户名、密码、昵称、确认密码、忙碌态与错误提示；调用真实 `/api/v1/auth/login`、`/api/v1/auth/register`，不含静态假数据。
 - 异步 HTTP：`QNetworkAccessManager`，统一解析 `Result<T>` 与错误消息，15 秒传输超时。
 - 会话状态：access/refresh token 只保存在当前进程内存，不写入 SQLite；退出时调用登出并清空。

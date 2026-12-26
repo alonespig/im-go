@@ -11,6 +11,7 @@
 #include <functional>
 
 class QNetworkReply;
+class QHttpMultiPart;
 
 class HttpClient final : public QObject {
     Q_OBJECT
@@ -24,6 +25,8 @@ public:
 
     explicit HttpClient(const QUrl &baseUrl, QObject *parent = nullptr);
 
+    const QUrl &baseUrl() const { return m_baseUrl; }
+    void uploadAvatar(const QByteArray &image, SuccessHandler onSuccess, ErrorHandler onError);
     void setAccessToken(const QString &token);
     void clearAccessToken();
     void postJson(const QString &path, const QJsonObject &payload,
@@ -39,6 +42,8 @@ public:
                                 ProgressHandler onProgress, DownloadHandler onSuccess, ErrorHandler onError);
 
 private:
+    QNetworkReply *postMultipart(const QString &path, QHttpMultiPart *multiPart,
+                                 ProgressHandler onProgress, SuccessHandler onSuccess, ErrorHandler onError);
     QNetworkRequest makeRequest(const QString &path, bool jsonBody) const;
     void finishReply(QNetworkReply *reply, SuccessHandler onSuccess, ErrorHandler onError);
     void finishValueReply(QNetworkReply *reply, ValueSuccessHandler onSuccess, ErrorHandler onError);

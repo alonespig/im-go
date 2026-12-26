@@ -386,9 +386,7 @@ int main(int argc, char *argv[])
     });
     QObject::connect(&auth, &AuthController::errorOccurred, &loginWindow,
                      [&loginWindow](const QString &message) { loginWindow.showMessage(message, true); });
-    QObject::connect(&auth, &AuthController::registerSucceeded, &loginWindow, [&loginWindow]() {
-        loginWindow.registrationSucceeded();
-    });
+    QObject::connect(&auth, &AuthController::registerSucceeded, &loginWindow, &LoginWindow::registrationSucceeded);
     QObject::connect(&auth, &AuthController::loginSucceeded, &loginWindow, [&]() {
         QString storeError;
         if (!localStore.openForAccount(session.tokens().user.id, &storeError)) {

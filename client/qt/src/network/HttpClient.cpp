@@ -50,8 +50,8 @@ QNetworkRequest HttpClient::makeRequest(const QString &path, bool jsonBody) cons
     url.setQuery(queryPart, QUrl::StrictMode);
 
     QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::ContentTypeHeader,
-                      jsonBody ? QStringLiteral("application/json") : QStringLiteral("application/json"));
+    if (jsonBody)
+        request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setRawHeader("Accept", "application/json");
     if (!m_accessToken.isEmpty())
         request.setRawHeader("Authorization", QByteArray("Bearer ") + m_accessToken.toUtf8());
@@ -168,14 +168,30 @@ QNetworkReply *HttpClient::uploadFile(const QString &path, const QString &localF
     file->setParent(multiPart);
     filePart.setBodyDevice(file);
     multiPart->append(filePart);
+    return postMultipart(path, multiPart, std::move(onProgress), std::move(onSuccess), std::move(onError));
+}
 
+void HttpClient::uploadAvatar(const QByteArray &image, SuccessHandler onSuccess, ErrorHandler onError)
+{
+    auto *multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+    QHttpPart part;
+    const auto mime = QMimeDatabase().mimeTypeForData(image);
+    part.setHeader(QNetworkRequest::ContentDispositionHeader,
+                   QStringLiteral("form-data; name=\"file\"; filename=\"avatar.%1\"").arg(mime.preferredSuffix()));
+    part.setHeader(QNetworkRequest::ContentTypeHeader, mime.name());
+    part.setBody(image);
+    multiPart->append(part);
+    postMultipart(QStringLiteral("/api/v1/users/me/avatar"), multiPart, {}, std::move(onSuccess), std::move(onError));
+}
+
+QNetworkReply *HttpClient::postMultipart(const QString &path, QHttpMultiPart *multiPart,
+                                          ProgressHandler onProgress, SuccessHandler onSuccess, ErrorHandler onError)
+{
     QNetworkRequest request = makeRequest(path, false);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, QVariant());
     QNetworkReply *reply = m_network.post(request, multiPart);
     multiPart->setParent(reply);
-    connect(reply, &QNetworkReply::uploadProgress, this, [onProgress](qint64 received, qint64 total) {
-        onProgress(received, total);
-    });
+    if (onProgress)
+        connect(reply, &QNetworkReply::uploadProgress, this, std::move(onProgress));
     connect(reply, &QNetworkReply::finished, this, [this, reply, onSuccess = std::move(onSuccess), onError = std::move(onError)]() {
         finishReply(reply, onSuccess, onError);
     });

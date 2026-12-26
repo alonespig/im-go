@@ -135,6 +135,8 @@ Refresh token 每次刷新立即轮换；旧 token 或已吊销会话返回 `401
 
 ### 用户头像
 
+Qt 注册页选填头像时，先按原 JSON 契约注册，再用新账号临时登录，核对返回的用户 ID 后携带临时 Bearer 令牌上传原图，最后请求注销该临时会话。未选头像只发注册请求。账号创建成功后，后续上传失败可在设置中补传，无需重复注册。
+
 - `POST /users/me/avatar`：需 Bearer 会话，`multipart/form-data` 字段 `file`。仅接受内容探测为 PNG、JPEG、GIF、WebP 的真实图片，最大 5 MiB；服务端生成 `avatars/{uid}/{uuid}.{ext}` 随机对象 Key，写入既有 MinIO Bucket 后更新 `users.avatar_key`，旧头像在新 Key 更新成功后补偿删除。
 - `GET /users/{id}/avatar`：已登录用户可读取指定用户头像，经 Go 服务端鉴权代理输出 `Content-Type`、`Content-Length` 与 `nosniff`，不暴露对象 Key、MinIO 地址或凭据。未设置头像返回文件不存在错误，客户端显示中性占位。
 

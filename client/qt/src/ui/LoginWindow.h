@@ -15,13 +15,23 @@ public:
 
     void setBusy(bool busy);
     void showMessage(const QString &message, bool error);
-    void registrationSucceeded();
+    void registrationSucceeded(bool avatarFailed);
 
 signals:
     void loginRequested(const QString &username, const QString &password);
-    void registerRequested(const QString &username, const QString &password, const QString &nickname);
+    void registerRequested(const QString &username, const QString &password, const QString &nickname,
+                           const QByteArray &avatar);
+
+private slots:
+    void loadAvatar(const QString &path);
 
 private:
+    void clearAvatar();
+    QLabel *m_title = nullptr;
+    QLabel *m_avatarPreview = nullptr;
+    QPushButton *m_chooseAvatar = nullptr;
+    QPushButton *m_removeAvatar = nullptr;
+    QByteArray m_avatar;
     QWidget *createLoginPage();
     QWidget *createRegisterPage();
     void submitLogin();
