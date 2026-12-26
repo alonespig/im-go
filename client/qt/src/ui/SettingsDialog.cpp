@@ -1,0 +1,81 @@
+#include "ui/SettingsDialog.h"
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QSettings>
+#include <QVBoxLayout>
+
+namespace {
+constexpr auto kSendModeKey = "ui/sendWithCtrlEnter";
+constexpr auto kConfirmLogoutKey = "ui/confirmLogout";
+}
+
+SettingsDialog::SettingsDialog(QWidget *parent)
+    : QDialog(parent)
+{
+    setWindowTitle(QStringLiteral("设置"));
+    setObjectName(QStringLiteral("settingsDialog"));
+    setMinimumWidth(420);
+
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(20, 18, 20, 18);
+    layout->setSpacing(14);
+    auto *title = new QLabel(QStringLiteral("输入与退出"), this);
+    title->setObjectName(QStringLiteral("dialogSectionTitle"));
+    layout->addWidget(title);
+
+    auto *form = new QFormLayout;
+    form->setHorizontalSpacing(18);
+    form->setVerticalSpacing(12);
+    m_sendMode = new QComboBox(this);
+    m_sendMode->setObjectName(QStringLiteral("settingsSendMode"));
+    m_sendMode->addItem(QStringLiteral("Enter 发送（Shift+Enter 换行）"));
+    m_sendMode->addItem(QStringLiteral("Ctrl+Enter 发送（Enter 换行）"));
+    m_sendMode->setCurrentIndex(sendWithCtrlEnter() ? 1 : 0);
+    m_sendMode->setAccessibleName(QStringLiteral("消息发送快捷键"));
+    form->addRow(QStringLiteral("发送消息"), m_sendMode);
+
+    m_confirmLogout = new QCheckBox(QStringLiteral("退出登录前显示确认"), this);
+    m_confirmLogout->setObjectName(QStringLiteral("settingsConfirmLogout"));
+    m_confirmLogout->setChecked(confirmLogout());
+    form->addRow(QStringLiteral("账号"), m_confirmLogout);
+    layout->addLayout(form);
+
+    auto *hint = new QLabel(
+        QStringLiteral("设置仅保存在本机，不会同步到其他设备，也不会修改服务器消息状态。"), this);
+    hint->setObjectName(QStringLiteral("mutedText"));
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel | QDialogButtonBox::Save, this);
+    buttons->button(QDialogButtonBox::Save)->setText(QStringLiteral("保存"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    connect(buttons, &QDialogButtonBox::accepted, this, [this]() {
+        save();
+        accept();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    layout->addWidget(buttons);
+}
+
+bool SettingsDialog::sendWithCtrlEnter()
+{
+    return QSettings().value(QLatin1String(kSendModeKey), false).toBool();
+}
+
+bool SettingsDialog::confirmLogout()
+{
+    return QSettings().value(QLatin1String(kConfirmLogoutKey), true).toBool();
+}
+
+void SettingsDialog::save()
+{
+    QSettings settings;
+    settings.setValue(QLatin1String(kSendModeKey), m_sendMode->currentIndex() == 1);
+    settings.setValue(QLatin1String(kConfirmLogoutKey), m_confirmLogout->isChecked());
+    settings.sync();
+}

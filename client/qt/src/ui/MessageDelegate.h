@@ -1,6 +1,19 @@
 #pragma once
 
+#include <QRectF>
 #include <QStyledItemDelegate>
+
+struct MessageLayout {
+    QRectF bubble;
+    QRectF content;
+    QRectF icon;
+    QRectF action;
+    QRectF progress;
+    QRectF meta;
+    bool outgoing = false;
+    bool attachment = false;
+    int rowHeight = 0;
+};
 
 class MessageDelegate final : public QStyledItemDelegate {
     Q_OBJECT
@@ -13,15 +26,12 @@ public:
     QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     bool editorEvent(QEvent *event, QAbstractItemModel *model,
                      const QStyleOptionViewItem &option, const QModelIndex &index) override;
+    MessageLayout layoutFor(const QStyleOptionViewItem &option, const QModelIndex &index) const;
 
 signals:
     void attachmentRequested(const QModelIndex &index);
     void retryRequested(const QModelIndex &index);
 
 private:
-    QRectF bubbleRect(const QStyleOptionViewItem &option, const QModelIndex &index) const;
-    QRectF actionRect(const QStyleOptionViewItem &option, const QModelIndex &index) const;
-    int layoutHeight(const QStyleOptionViewItem &option, const QModelIndex &index) const;
-
     QString m_currentUserId;
 };

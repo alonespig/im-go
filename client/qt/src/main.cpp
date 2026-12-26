@@ -12,6 +12,7 @@
 #include "ui/MainWindow.h"
 #include "ui/ContactsDialog.h"
 #include "ui/GroupDialog.h"
+#include "ui/SettingsDialog.h"
 
 #include <QApplication>
 #include <QCommandLineOption>
@@ -63,6 +64,7 @@ int main(int argc, char *argv[])
     MainWindow mainWindow(&conversations, &messages);
     ContactsDialog contactsDialog(&social, &mainWindow);
     GroupDialog groupDialog(&social, &session, &mainWindow);
+    SettingsDialog settingsDialog(&mainWindow);
     bool firstRealtimeReady = true;
 
     QObject::connect(&loginWindow, &LoginWindow::loginRequested, &auth, &AuthController::login);
@@ -91,10 +93,10 @@ int main(int argc, char *argv[])
         sync.stop();
         firstRealtimeReady = true;
         localStore.close();
-        conversations.clear();
-        messages.clear();
+        mainWindow.resetForAccountChange();
         contactsDialog.hide();
         groupDialog.hide();
+        settingsDialog.hide();
         mainWindow.hide();
         loginWindow.showMessage(QStringLiteral("登录已失效：%1").arg(message), true);
         loginWindow.show();
@@ -111,6 +113,7 @@ int main(int argc, char *argv[])
     QObject::connect(&chat, &ChatController::localMessageCreated, &mainWindow, [&](const ChatMessage &message) {
         if (message.conversationId == mainWindow.selectedConversationId())
             messages.upsert(message);
+        mainWindow.handleLocalMessageCreated(message);
         const QString preview = message.kind == MessageKind::Text
             ? message.text
             : message.kind == MessageKind::Image ? QStringLiteral("[图片]") : QStringLiteral("[文件]");
@@ -197,6 +200,11 @@ int main(int argc, char *argv[])
         groupDialog.raise();
         groupDialog.activateWindow();
     });
+    QObject::connect(&mainWindow, &MainWindow::settingsRequested, &mainWindow, [&]() {
+        settingsDialog.show();
+        settingsDialog.raise();
+        settingsDialog.activateWindow();
+    });
     QObject::connect(&social, &SocialController::directConversationReady, &sync, [&](const ConversationSummary &) {
         sync.syncPeriodically();
     });
@@ -230,15 +238,22 @@ int main(int argc, char *argv[])
         chat.connectRealtime();
     });
     QObject::connect(&mainWindow, &MainWindow::logoutRequested, &mainWindow, [&]() {
+        if (SettingsDialog::confirmLogout()
+            && QMessageBox::question(&mainWindow, QStringLiteral("退出登录"),
+                                     QStringLiteral("确定退出当前账号吗？本机缓存会保留，正在发送或传输的任务会停止。"),
+                                     QMessageBox::Yes | QMessageBox::No,
+                                     QMessageBox::No) != QMessageBox::Yes) {
+            return;
+        }
         auth.logout();
         chat.disconnectRealtime();
         sync.stop();
         firstRealtimeReady = true;
         localStore.close();
-        conversations.clear();
-        messages.clear();
+        mainWindow.resetForAccountChange();
         contactsDialog.hide();
         groupDialog.hide();
+        settingsDialog.hide();
         mainWindow.hide();
         loginWindow.show();
     });

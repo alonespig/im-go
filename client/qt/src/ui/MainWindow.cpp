@@ -4,16 +4,20 @@
 #include "models/ConversationModel.h"
 #include "ui/ConversationDelegate.h"
 #include "ui/MessageDelegate.h"
+#include "ui/SettingsDialog.h"
 
 #include <QButtonGroup>
 #include <QFileDialog>
 #include <QFrame>
+#include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QInputMethod>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListView>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QScrollArea>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -50,17 +54,22 @@ MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages,
 
     setCentralWidget(central);
     connect(m_conversations, &QAbstractItemModel::modelReset, this, &MainWindow::updateEmptyState);
-    connect(m_messages, &QAbstractItemModel::modelReset, this, [this]() {
-        QTimer::singleShot(0, m_messageList, &QListView::scrollToBottom);
+    connect(m_messages, &QAbstractItemModel::modelAboutToBeReset,
+            this, &MainWindow::rememberScrollAnchor);
+    connect(m_messages, &QAbstractItemModel::modelReset, this, &MainWindow::restoreScrollAnchor);
+    connect(m_messages, &QAbstractItemModel::rowsAboutToBeInserted, this, [this]() {
+        m_wasNearBottom = isMessageViewNearBottom();
     });
     connect(m_messages, &QAbstractItemModel::rowsInserted, this, [this]() {
-        QTimer::singleShot(0, m_messageList, &QListView::scrollToBottom);
+        if (m_wasNearBottom) {
+            QTimer::singleShot(0, m_messageList, &QListView::scrollToBottom);
+        }
     });
     connect(m_composer, &QTextEdit::textChanged, this, [this]() {
-        m_sendButton->setEnabled(!m_selectedConversationId.isEmpty()
-                                 && !m_composer->toPlainText().trimmed().isEmpty());
+        updateComposerState();
     });
     connect(m_conversationList, &QListView::clicked, this, [this](const QModelIndex &index) {
+        saveCurrentDraft();
         m_selectedConversationId = index.data(ConversationModel::ConversationIdRole).toString();
         m_selectedConversationType = index.data(ConversationModel::TypeRole).toInt();
         const QString name = index.data(ConversationModel::PeerNameRole).toString();
@@ -69,11 +78,13 @@ MainWindow::MainWindow(ConversationModel *conversations, MessageModel *messages,
         m_groupMembersButton->setVisible(m_selectedConversationType == 2);
         m_composer->setEnabled(!m_selectedConversationId.isEmpty());
         m_attachButton->setEnabled(!m_selectedConversationId.isEmpty());
-        m_composer->setPlaceholderText(QStringLiteral("输入消息，发送前会先保存到本机"));
-        m_sendButton->setEnabled(!m_selectedConversationId.isEmpty()
-                                 && !m_composer->toPlainText().trimmed().isEmpty());
+        m_composer->setPlaceholderText(QStringLiteral("输入消息…"));
+        m_composer->setPlainText(m_drafts.value(m_selectedConversationId));
+        updateComposerState();
         m_chatStack->setCurrentIndex(1);
+        m_forceScrollOnNextReset = true;
         emit conversationSelected(m_selectedConversationId);
+        m_composer->setFocus();
     });
     connect(m_sendButton, &QPushButton::clicked, this, &MainWindow::submitComposer);
     updateEmptyState();
@@ -122,9 +133,14 @@ QWidget *MainWindow::createNavigation()
     });
     layout->addStretch();
 
-    auto *settings = createNavButton(QStringLiteral("设置"), QStringLiteral("设置与退出"));
-    connect(settings, &QPushButton::clicked, this, &MainWindow::logoutRequested);
+    auto *settings = createNavButton(QStringLiteral("设置"), QStringLiteral("打开设置"));
+    settings->setCheckable(false);
+    connect(settings, &QPushButton::clicked, this, &MainWindow::settingsRequested);
     layout->addWidget(settings, 0, Qt::AlignHCenter);
+    auto *logout = createNavButton(QStringLiteral("退出"), QStringLiteral("退出当前账号"));
+    logout->setCheckable(false);
+    connect(logout, &QPushButton::clicked, this, &MainWindow::logoutRequested);
+    layout->addWidget(logout, 0, Qt::AlignHCenter);
     return nav;
 }
 
@@ -314,7 +330,18 @@ void MainWindow::setRealtimeStatus(const QString &status)
 
 void MainWindow::setConversations(const QVector<ConversationSummary> &conversations)
 {
+    const QString selected = m_selectedConversationId;
     m_conversations->replace(conversations);
+    if (!selected.isEmpty()) {
+        const int row = m_conversations->rowOf(selected);
+        if (row >= 0) {
+            const QModelIndex index = m_conversations->index(row, 0);
+            m_conversationList->setCurrentIndex(index);
+            m_conversationList->scrollTo(index, QAbstractItemView::EnsureVisible);
+            m_selectedConversationType = m_conversations->data(
+                index, ConversationModel::TypeRole).toInt();
+        }
+    }
     updateEmptyState();
 }
 
@@ -339,21 +366,56 @@ void MainWindow::updateConversationPreview(const QString &conversationId, const 
     m_conversations->updatePreview(conversationId, preview, time, unreadIncrement);
 }
 
+void MainWindow::handleLocalMessageCreated(const ChatMessage &message)
+{
+    if (message.conversationId == m_selectedConversationId
+        && message.kind == MessageKind::Text
+        && m_composer->toPlainText() == message.text) {
+        m_composer->clear();
+        m_drafts.remove(message.conversationId);
+    }
+}
+
+void MainWindow::resetForAccountChange()
+{
+    m_selectedConversationId.clear();
+    m_selectedConversationType = 1;
+    m_drafts.clear();
+    m_scrollAnchorSeq.clear();
+    m_forceScrollOnNextReset = false;
+    m_conversations->clear();
+    m_messages->clear();
+    m_composer->clear();
+    m_composer->setEnabled(false);
+    m_attachButton->setEnabled(false);
+    m_groupMembersButton->hide();
+    m_chatTitle->setText(QStringLiteral("GoIM"));
+    m_chatStack->setCurrentIndex(0);
+    m_conversationList->clearSelection();
+    m_uploadProgress->hide();
+    updateComposerState();
+}
+
 void MainWindow::submitComposer()
 {
     const QString text = m_composer->toPlainText();
     if (m_selectedConversationId.isEmpty() || text.trimmed().isEmpty())
         return;
     emit messageSendRequested(m_selectedConversationId, text);
-    m_composer->clear();
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_composer && event->type() == QEvent::KeyPress) {
         auto *keyEvent = static_cast<QKeyEvent *>(event);
-        if ((keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)
-            && !(keyEvent->modifiers() & Qt::ShiftModifier)) {
+        const bool isReturn = keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter;
+        const bool composing = QGuiApplication::inputMethod()
+            && QGuiApplication::inputMethod()->isVisible();
+        const bool ctrlEnterMode = SettingsDialog::sendWithCtrlEnter();
+        const bool shouldSend = ctrlEnterMode
+            ? isReturn && (keyEvent->modifiers() & Qt::ControlModifier)
+            : isReturn && !(keyEvent->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier));
+        if (shouldSend && !composing) {
             submitComposer();
             return true;
         }
@@ -365,4 +427,64 @@ void MainWindow::updateEmptyState()
 {
     const bool empty = m_conversations->rowCount() == 0;
     m_conversationStack->setCurrentIndex(empty ? 0 : 1);
+}
+
+void MainWindow::updateComposerState()
+{
+    const bool ready = !m_selectedConversationId.isEmpty();
+    if (m_composer)
+        m_sendButton->setEnabled(ready && !m_composer->toPlainText().trimmed().isEmpty());
+}
+
+void MainWindow::saveCurrentDraft()
+{
+    if (!m_selectedConversationId.isEmpty())
+        m_drafts.insert(m_selectedConversationId, m_composer->toPlainText());
+}
+
+void MainWindow::rememberScrollAnchor()
+{
+    if (!m_messageList || !m_messageList->verticalScrollBar())
+        return;
+    const int value = m_messageList->verticalScrollBar()->value();
+    const QModelIndex anchor = m_messageList->indexAt(QPoint(4, value + 4));
+    if (anchor.isValid()) {
+        m_scrollAnchorSeq = anchor.data(MessageModel::SeqRole).toString();
+        m_scrollAnchorOffset = value - m_messageList->visualRect(anchor).top();
+    } else {
+        m_scrollAnchorSeq.clear();
+        m_scrollAnchorOffset = 0;
+    }
+}
+
+void MainWindow::restoreScrollAnchor()
+{
+    if (m_forceScrollOnNextReset) {
+        m_forceScrollOnNextReset = false;
+        QTimer::singleShot(0, m_messageList, &QListView::scrollToBottom);
+        return;
+    }
+    if (m_scrollAnchorSeq.isEmpty())
+        return;
+    for (int row = 0; row < m_messages->rowCount(); ++row) {
+        const QModelIndex index = m_messages->index(row, 0);
+        if (index.data(MessageModel::SeqRole).toString() != m_scrollAnchorSeq)
+            continue;
+        QTimer::singleShot(0, m_messageList, [this, index]() {
+            m_messageList->scrollTo(index, QAbstractItemView::PositionAtTop);
+            if (m_messageList->verticalScrollBar()) {
+                m_messageList->verticalScrollBar()->setValue(
+                    qMax(0, m_messageList->verticalScrollBar()->value() + m_scrollAnchorOffset));
+            }
+        });
+        break;
+    }
+}
+
+bool MainWindow::isMessageViewNearBottom() const
+{
+    if (!m_messageList || !m_messageList->verticalScrollBar())
+        return true;
+    const QScrollBar *scrollBar = m_messageList->verticalScrollBar();
+    return scrollBar->maximum() - scrollBar->value() <= 48;
 }

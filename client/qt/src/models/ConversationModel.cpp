@@ -1,5 +1,20 @@
 #include "models/ConversationModel.h"
 
+namespace {
+QString conversationTitle(const ConversationSummary &item)
+{
+    if (item.type == 2) {
+        const QString groupName = item.name.trimmed();
+        return groupName.isEmpty() ? QStringLiteral("未命名群聊") : groupName;
+    }
+    if (!item.peerName.trimmed().isEmpty())
+        return item.peerName.trimmed();
+    if (!item.peerId.isEmpty())
+        return QStringLiteral("用户 %1").arg(item.peerId.right(6));
+    return QStringLiteral("未命名会话");
+}
+}
+
 ConversationModel::ConversationModel(QObject *parent)
     : QAbstractListModel(parent)
 {
@@ -18,7 +33,7 @@ QVariant ConversationModel::data(const QModelIndex &index, int role) const
     switch (role) {
     case Qt::DisplayRole:
     case PeerNameRole:
-        return item.peerName.isEmpty() ? QStringLiteral("未命名会话") : item.peerName;
+        return conversationTitle(item);
     case ConversationIdRole:
         return item.id;
     case PreviewRole:
@@ -64,4 +79,13 @@ void ConversationModel::updatePreview(const QString &conversationId, const QStri
         emit dataChanged(index(row), index(row), {PreviewRole, LastTimeRole, UnreadRole});
         return;
     }
+}
+
+int ConversationModel::rowOf(const QString &conversationId) const
+{
+    for (int row = 0; row < m_conversations.size(); ++row) {
+        if (m_conversations.at(row).id == conversationId)
+            return row;
+    }
+    return -1;
 }

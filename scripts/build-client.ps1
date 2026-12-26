@@ -33,7 +33,17 @@ try {
         "libwinpthread-1.dll",
         "libsqlite3-0.dll",
         "libiconv-2.dll",
-        "libintl-8.dll"
+        "libintl-8.dll",
+        "libfreetype-6.dll",
+        "libharfbuzz-0.dll",
+        "libmd4c.dll",
+        "libpng16-16.dll",
+        "libbrotlicommon.dll",
+        "libbrotlidec.dll",
+        "libbz2-1.dll",
+        "libglib-2.0-0.dll",
+        "libgraphite2.dll",
+        "libpcre2-8-0.dll"
     )
     foreach ($library in $runtimeLibraries) {
         $source = Join-Path $qtRoot "bin\$library"

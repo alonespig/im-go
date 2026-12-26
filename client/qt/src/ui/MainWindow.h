@@ -2,6 +2,7 @@
 
 #include "protocol/Types.h"
 
+#include <QHash>
 #include <QMainWindow>
 #include <QVector>
 
@@ -28,9 +29,12 @@ public:
     void setUploadProgress(int percent);
     void updateConversationPreview(const QString &conversationId, const QString &preview,
                                    const QDateTime &time, quint64 unreadIncrement = 0);
+    void handleLocalMessageCreated(const ChatMessage &message);
+    void resetForAccountChange();
 
 signals:
     void logoutRequested();
+    void settingsRequested();
     void messageSendRequested(const QString &conversationId, const QString &text);
     void conversationSelected(const QString &conversationId);
     void attachmentSendRequested(const QString &conversationId, const QString &localPath);
@@ -50,6 +54,11 @@ private:
     QWidget *createChatPane();
     QPushButton *createNavButton(const QString &text, const QString &hint);
     void updateEmptyState();
+    void updateComposerState();
+    void saveCurrentDraft();
+    void rememberScrollAnchor();
+    void restoreScrollAnchor();
+    bool isMessageViewNearBottom() const;
     void submitComposer();
 
     ConversationModel *m_conversations;
@@ -70,4 +79,9 @@ private:
     QProgressBar *m_uploadProgress = nullptr;
     QString m_selectedConversationId;
     int m_selectedConversationType = 1;
+    QHash<QString, QString> m_drafts;
+    QString m_scrollAnchorSeq;
+    int m_scrollAnchorOffset = 0;
+    bool m_forceScrollOnNextReset = false;
+    bool m_wasNearBottom = true;
 };

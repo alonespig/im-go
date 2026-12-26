@@ -1,0 +1,80 @@
+#include "models/ConversationModel.h"
+#include "models/MessageModel.h"
+#include "ui/ConversationDelegate.h"
+#include "ui/MessageDelegate.h"
+
+#include <QApplication>
+#include <QImage>
+#include <QPainter>
+#include <QStyleOptionViewItem>
+#include <QtTest>
+
+class DelegateTest final : public QObject {
+    Q_OBJECT
+
+private slots:
+    void attachmentLayoutKeepsNameActionAndMetaSeparate()
+    {
+        MessageModel model;
+        ChatMessage file;
+        file.id = QStringLiteral("100");
+        file.clientMsgId = QStringLiteral("client-file");
+        file.conversationId = QStringLiteral("7");
+        file.senderId = QStringLiteral("1");
+        file.seq = QStringLiteral("10");
+        file.kind = MessageKind::File;
+        file.attachmentId = QStringLiteral("901");
+        file.fileName = QStringLiteral("单无人机多目标跟踪_实验报告终稿_v2.0_包含完整附录和原始数据.pdf");
+        file.fileSize = 1742822;
+        file.state = MessageState::Accepted;
+        file.createdAt = QDateTime::currentDateTimeUtc();
+        model.upsert(file);
+
+        MessageDelegate delegate;
+        delegate.setCurrentUserId(QStringLiteral("1"));
+        QStyleOptionViewItem option;
+        option.rect = QRect(0, 0, 560, 120);
+        option.font = QApplication::font();
+        const MessageLayout layout = delegate.layoutFor(option, model.index(0));
+
+        QVERIFY(layout.attachment);
+        QVERIFY(layout.bubble.contains(layout.action));
+        QVERIFY(!layout.action.intersects(layout.content));
+        QVERIFY(layout.meta.top() > layout.bubble.bottom());
+        QVERIFY(layout.rowHeight >= static_cast<int>(layout.meta.bottom()));
+        QVERIFY(option.rect.contains(layout.bubble.toAlignedRect()));
+
+        QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        delegate.paint(&painter, option, model.index(0));
+        QVERIFY(!image.isNull());
+    }
+
+    void conversationDelegateRendersLongPreviewWithUnreadAndTime()
+    {
+        ConversationModel model;
+        ConversationSummary summary;
+        summary.id = QStringLiteral("8");
+        summary.type = 2;
+        summary.name = QStringLiteral("一个很长的研发讨论群名称用于验证省略行为");
+        summary.lastMessage = QStringLiteral("这是一段很长的会话摘要，不应覆盖未读角标或右侧时间");
+        summary.lastMessageAt = QDateTime::currentDateTimeUtc();
+        summary.unreadCount = 123;
+        model.replace({summary});
+
+        ConversationDelegate delegate;
+        QStyleOptionViewItem option;
+        option.rect = QRect(0, 0, 280, 64);
+        option.font = QApplication::font();
+        QImage image(option.rect.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        delegate.paint(&painter, option, model.index(0));
+        QCOMPARE(delegate.sizeHint(option, model.index(0)).height(), 64);
+        QVERIFY(!image.isNull());
+    }
+};
+
+QTEST_MAIN(DelegateTest)
+#include "tst_delegates.moc"

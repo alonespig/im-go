@@ -27,6 +27,7 @@ public:
     void clear();
     void updatePreview(const QString &conversationId, const QString &preview,
                        const QDateTime &time, quint64 unreadIncrement = 0);
+    int rowOf(const QString &conversationId) const;
 
 private:
     QVector<ConversationSummary> m_conversations;

@@ -1,3 +1,4 @@
+#include "models/ConversationModel.h"
 #include "models/MessageModel.h"
 
 #include <QtTest>
@@ -53,6 +54,25 @@ private slots:
         QCOMPARE(model.index(0).data(MessageModel::ProgressRole).toInt(), 80);
         QVERIFY(model.updateState(QStringLiteral("file-1"), MessageState::Failed));
         QCOMPARE(model.index(0).data(MessageModel::ProgressRole).toInt(), -1);
+    }
+
+    void usesGroupNameAndFallbackWithoutInternalIds()
+    {
+        ConversationModel model;
+        ConversationSummary group;
+        group.id = QStringLiteral("8");
+        group.type = 2;
+        group.name = QStringLiteral("研发讨论");
+        group.peerName = QStringLiteral("错误的兜底名称");
+        ConversationSummary unnamed;
+        unnamed.id = QStringLiteral("9");
+        unnamed.type = 2;
+        model.replace({group, unnamed});
+        QCOMPARE(model.index(0).data(ConversationModel::PeerNameRole).toString(),
+                 QStringLiteral("研发讨论"));
+        QCOMPARE(model.index(1).data(ConversationModel::PeerNameRole).toString(),
+                 QStringLiteral("未命名群聊"));
+        QCOMPARE(model.rowOf(QStringLiteral("9")), 1);
     }
 };
 

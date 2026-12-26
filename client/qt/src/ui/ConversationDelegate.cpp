@@ -4,7 +4,25 @@
 
 #include <QDateTime>
 #include <QFontMetrics>
+#include <QLocale>
 #include <QPainter>
+
+namespace {
+QString displayTime(const QDateTime &time)
+{
+    if (!time.isValid())
+        return {};
+    const QDate localDate = time.toLocalTime().date();
+    const QDate today = QDate::currentDate();
+    if (localDate == today)
+        return time.toLocalTime().toString(QStringLiteral("HH:mm"));
+    if (localDate == today.addDays(-1))
+        return QStringLiteral("昨天");
+    if (localDate.year() == today.year())
+        return QLocale().toString(localDate, QStringLiteral("MM-dd"));
+    return QLocale().toString(localDate, QStringLiteral("yyyy-MM-dd"));
+}
+}
 
 ConversationDelegate::ConversationDelegate(QObject *parent)
     : QStyledItemDelegate(parent)
@@ -34,7 +52,6 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     const QString preview = index.data(ConversationModel::PreviewRole).toString();
     const QString id = index.data(ConversationModel::ConversationIdRole).toString();
     const quint64 unread = index.data(ConversationModel::UnreadRole).toULongLong();
-    const int type = index.data(ConversationModel::TypeRole).toInt();
 
     const QRect avatar(row.left() + 12, row.top() + 14, 36, 36);
     const int hue = static_cast<int>(qHash(id) % 360);
@@ -47,36 +64,44 @@ void ConversationDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     painter->setPen(Qt::white);
     painter->drawText(avatar, Qt::AlignCenter, name.left(1).toUpper());
 
-    const int textLeft = avatar.right() + 10;
-    const int rightReserve = 66;
+    const int textLeft = avatar.right() + 11;
+    const int right = row.right() - 12;
+    const QDateTime time = index.data(ConversationModel::LastTimeRole).toDateTime();
+    const QString timeText = displayTime(time);
+    QFont metaFont = option.font;
+    metaFont.setPointSizeF(qMax(7.5, metaFont.pointSizeF() - 1.0));
+    const QFontMetrics metaMetrics(metaFont);
+    const int timeWidth = qMax(36, metaMetrics.horizontalAdvance(timeText));
+    const QRect timeRect(right - timeWidth, row.top() + 8, timeWidth, 22);
+
     QFont nameFont = option.font;
     nameFont.setPointSizeF(nameFont.pointSizeF() + 0.5);
     nameFont.setBold(true);
     painter->setFont(nameFont);
     painter->setPen(QColor(QStringLiteral("#232B36")));
-    const QString title = type == 2 ? QStringLiteral("%1（群）").arg(name) : name;
-    painter->drawText(QRect(textLeft, row.top() + 8, row.width() - textLeft - rightReserve, 22),
+    const int titleWidth = qMax(0, timeRect.left() - 8 - textLeft);
+    painter->drawText(QRect(textLeft, row.top() + 8, titleWidth, 22),
                       Qt::AlignLeft | Qt::AlignVCenter,
-                      QFontMetrics(nameFont).elidedText(title, Qt::ElideRight, row.width() - textLeft - rightReserve));
+                      QFontMetrics(nameFont).elidedText(name, Qt::ElideRight, titleWidth));
 
-    QFont metaFont = option.font;
-    metaFont.setPointSizeF(qMax(7.5, metaFont.pointSizeF() - 1.0));
     painter->setFont(metaFont);
     painter->setPen(QColor(QStringLiteral("#7A8595")));
-    const QDateTime time = index.data(ConversationModel::LastTimeRole).toDateTime().toLocalTime();
-    const QString timeText = time.isValid()
-        ? (time.date() == QDate::currentDate() ? time.toString(QStringLiteral("HH:mm"))
-                                                : time.toString(QStringLiteral("MM-dd")))
-        : QString();
-    painter->drawText(QRect(row.right() - 62, row.top() + 8, 50, 20), Qt::AlignRight | Qt::AlignVCenter, timeText);
-    painter->drawText(QRect(textLeft, row.top() + 32, row.width() - textLeft - 20, 20),
-                      Qt::AlignLeft | Qt::AlignVCenter,
-                      QFontMetrics(metaFont).elidedText(preview, Qt::ElideRight, row.width() - textLeft - 20));
+    painter->drawText(timeRect, Qt::AlignRight | Qt::AlignVCenter, timeText);
+
+    int pendingLeft = right;
+    QRectF badge;
+    if (unread > 0) {
+        const QString count = unread > 99 ? QStringLiteral("99+") : QString::number(unread);
+        const int width = qMax(18, metaMetrics.horizontalAdvance(count) + 10);
+        badge = QRectF(right - width, row.top() + 34, width, 18);
+        pendingLeft = static_cast<int>(badge.left()) - 8;
+    }
+    const QRect previewRect(textLeft, row.top() + 33, qMax(0, pendingLeft - textLeft), 20);
+    painter->drawText(previewRect, Qt::AlignLeft | Qt::AlignVCenter,
+                      metaMetrics.elidedText(preview, Qt::ElideRight, previewRect.width()));
 
     if (unread > 0) {
         const QString count = unread > 99 ? QStringLiteral("99+") : QString::number(unread);
-        const int width = qMax(18, QFontMetrics(metaFont).horizontalAdvance(count) + 10);
-        const QRectF badge(row.right() - width - 10, row.bottom() - 25, width, 18);
         painter->setPen(Qt::NoPen);
         painter->setBrush(QColor(QStringLiteral("#C44545")));
         painter->drawRoundedRect(badge, 9, 9);
