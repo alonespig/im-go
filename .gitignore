@@ -2,6 +2,10 @@
 /server/config.yaml
 server.ini
 IM-Go-Setup-*.exe
+IM-Go-Setup-*.exe.sha256
+package-windows.cmd
+package-windows.ps1
+IM-Go.iss
 *.local.yaml
 .env
 .env.*
