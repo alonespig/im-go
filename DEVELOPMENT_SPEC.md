@@ -93,7 +93,7 @@ distributed-im/
 ├── deployments/             # Dockerfile、compose.yaml、nginx.conf
 ├── client/                  # Qt CMake 工程（见第 10 节）
 ├── tests/                   # go test、跨节点集成及故障测试
-├── docs/PROGRESS.md          # 实际开发检查点及验证记录
+├── docs/                    # API.md、SERVER_DESIGN.md、SERVER_GUIDE.md
 ├── go.mod / go.sum
 ├── AGENTS.md / DEVELOPMENT_SPEC.md
 └── README.md
@@ -425,7 +425,7 @@ Go 每阶段执行 `gofmt`、`go test ./...`、`go vet ./...`、必要包 `go te
 
 ## 13. 开发顺序、逐阶段 Git Commit 与验收门槛
 
-**必须逐阶段实现、测试、提交。** 下面是推荐原子提交标签，允许一个阶段拆成多次有意义的 commit；严禁在全部写完后才做一次大提交。每次开始检查 git 状态；提交前 `gofmt`/相关测试、明确暂存本次文件、`git diff --cached --stat`、检查无真实配置和敏感数据。每阶段更新 `docs/PROGRESS.md` 记录构建环境、执行的命令、实际结果、剩余/阻塞项及提交目的；不虚构测试通过。不要自动 push，不使用 force、不改写他人历史。
+**必须逐阶段实现、测试、提交。** 下面是推荐原子提交标签，允许一个阶段拆成多次有意义的 commit；严禁在全部写完后才做一次大提交。每次开始检查 git 状态；提交前 `gofmt`/相关测试、明确暂存本次文件、`git diff --cached --stat`、检查无真实配置和敏感数据。每阶段按 `AGENTS.md` 第 4 节在仓库外记录构建环境、执行的命令、实际结果、剩余/阻塞项及提交目的；不虚构测试通过。不要自动 push，不使用 force、不改写他人历史。
 
 | 里程碑 | 实现内容（按任务拆分） | 必须验证 | 示例提交 |
 |---|---|---|---|
@@ -448,7 +448,7 @@ Go 每阶段执行 `gofmt`、`go test ./...`、`go vet ./...`、必要包 `go te
 - [ ] MySQL 数据字典落到实际表、索引及约束；消息发送事务、Outbox 重试、Kafka offset、Redis conn_id 路由和客户端 ACK 具备实测或明确失败记录。
 - [ ] Qt 具备四种同步触发、SQLite 连续游标与待发送、去重和断线恢复；主窗整体简洁美观、控件圆角克制、UI 真实可交互。
 - [ ] MinIO 用用户自建服务配置，相关测试隔离，访问控制检查通过；敏感配置没进入 Git。
-- [ ] `README.md` 提供依赖安装/配置/SQL/服务与 Qt 构建命令、接口和多节点演示步骤、测试及已知限制；`docs/PROGRESS.md` 持续记录阶段状态。
+- [ ] `README.md` 提供依赖安装/配置/SQL/服务与 Qt 构建命令、接口和多节点演示步骤、测试及已知限制。阶段状态持续记录在仓库外的本地进度文件中。
 - [ ] `git log` 存在逐步、可追踪的功能提交；没有自动 push 或修改用户旧历史。最终交付说明实际完成项、未完成/阻塞和重要实现决策，不伪造结果。
 
 **实施指令：** 先阅读本文件与 `AGENTS.md`，再执行 M0；完成每个里程碑的代码、测试和本地 Git 提交，按顺序持续推进。若方案需重大变更先与项目所有者确认，日常实现选择由 Agent 自主处理并记录，不因能自行合理决定的细节反复询问。

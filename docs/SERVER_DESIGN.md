@@ -576,7 +576,7 @@ joined_seq <= last_read_seq <= last_delivered_seq <= next_seq - 1
 - [跨节点测试](../server/internal/app/m4_integration_test.go) 在同一进程里启动两个 App，通过 `auth.ready` 核对节点不同，再检查对端收到的推送。
 - [独立进程恢复测试](../server/tests/e2e/distributed_recovery_test.go) 先让两个 Go 进程指向不可达的 Kafka，检查发送确认和待重试记录。随后停止两个进程，改用可用的 Kafka 重启，检查 Outbox 转为已发布，接收者能通过 HTTP 查询到消息。这项测试验证了发布任务能跨进程重启保留，未测量在线故障切换时间。
 
-现有验收记录见 [验证报告](VERIFICATION.md) 第 3、4、8 节。开发拓扑中的 MySQL、Redis、Kafka 和 Nginx 均为单实例。当前尚无大规模连接数、吞吐量和 P95 延迟的实测结论。
+[双节点部署示例](../deploy/README.md)中的 MySQL、Redis、Kafka 和 Nginx 均为单实例。当前尚无大规模连接数、吞吐量和 P95 延迟的实测结论。
 
 **待验证的群聊预览权限。** 历史查询、推送和附件下载会检查入群序号。[会话摘要查询](../server/internal/repository/conversation.go)按最后一条消息 ID 取预览，[响应映射](../server/internal/api/mapper/user.go)直接填入 `last_message`。这条路径未见相同的入群序号过滤。新成员入群后、群里尚未发新消息时，摘要可能显示入群前的预览。
 

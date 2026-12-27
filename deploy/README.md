@@ -1,4 +1,4 @@
-# 双节点部署说明（M4 配置，未在本机验证）
+# 双节点部署说明
 
 本目录提供同一 Go 镜像的双节点部署、MySQL 8、Redis 7、单 broker KRaft Kafka 与 Nginx 样例。MinIO 按规格使用用户自建服务，不在 Compose 中替换或创建 Bucket。
 
@@ -28,4 +28,4 @@ docker compose -f deploy/compose.yaml ps
 
 ## 验证边界
 
-当前机器 Docker daemon 不可用、Redis Windows 可执行文件因系统 DLL 重定位无法启动、Qt 6 不在本机，因此此 Compose 文件只完成静态编写与语法审阅，**尚未在本机执行 `docker compose up`，不得标记为已部署验收**。已通过自动化验证的 MySQL Outbox 租约、嵌入式 Redis 兼容路由/PubSub 与 Kafka 单 broker 联调结果记录在 `docs/PROGRESS.md`。
+启动后检查 `/healthz` 与 `/readyz`，再用两个账号建立 WebSocket 连接，核对 `auth.ready` 中的 `node_id` 不同并实际互发消息。健康检查本身不覆盖跨节点投递。详见[服务端故障排查与测试覆盖范围](../docs/SERVER_DESIGN.md#测试覆盖范围)。

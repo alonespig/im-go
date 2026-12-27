@@ -10,6 +10,12 @@ IM-Go.iss
 .env
 .env.*
 
+# Only the public API, architecture and server guide belong in docs.
+/docs/*
+!/docs/API.md
+!/docs/SERVER_DESIGN.md
+!/docs/SERVER_GUIDE.md
+
 # Build output
 /server/goim
 /server/bin/
