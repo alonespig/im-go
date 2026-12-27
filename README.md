@@ -5,8 +5,6 @@ GoIM 是一个采用模块化单体部署的 Go 分布式 IM 服务端，以及�
 - [GoIM 服务端入门](docs/SERVER_GUIDE.md) 从一条跨节点消息讲起，结合示例数据、流程图和练习，学习 MySQL 表设计、Redis 路由、Kafka 分发和 MinIO 文件存储。
 - [GoIM 服务端架构与数据库设计](docs/SERVER_DESIGN.md) 介绍项目功能、10 张业务表的关系，以及消息从入库到跨节点推送的过程。
 - [HTTP 与 WebSocket 接口](docs/API.md) 包含请求参数、响应格式、实时事件及错误码。
-- 长期开发约定：[AGENTS.md](AGENTS.md)
-- 实现规格：[DEVELOPMENT_SPEC.md](DEVELOPMENT_SPEC.md)
 - 共享 HTTP/WebSocket 契约：[api/README.md](api/README.md)
 
 ## 目录

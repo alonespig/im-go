@@ -10,6 +10,10 @@ IM-Go.iss
 .env
 .env.*
 
+# Local development instructions
+/AGENTS.md
+/DEVELOPMENT_SPEC.md
+
 # Only the public API, architecture and server guide belong in docs.
 /docs/*
 !/docs/API.md
